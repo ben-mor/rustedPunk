@@ -99,7 +99,7 @@ pub enum Reliability {
     Unreliable,
 }
 
-/// A weapon, stats per CP2020 Reference Book 5 (see PROJECT-STRUCTURE §3).
+/// A weapon, stats per CP2020 Reference Book 5 (see docs/manifests/weapons.md).
 // Field order matters for TOML: the table-like `item` must serialize last.
 #[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub struct Weapon {
@@ -417,15 +417,48 @@ mod tests {
             .iter()
             .find(|weapon| weapon.item.name == "AK-47")
             .unwrap();
-        // wiki: AK (5d6) at 200 m -> 45 - 8 = 37... wiki says 38 with -2*4;
-        // 200/50 = 4 walls-equivalents; 45 - 8 = 37. The wiki example counts
-        // "(-2*4) = 38" which is arithmetically off by one (45-8=37);
-        // we implement the formula, not the typo.
-        assert_eq!(shot_noise_bonus(ak, 1, 200, 0, 0), 45 - 8 + 2);
-        // silencer halves the initial 45 -> 22 (integer)
-        let mut silenced = ak.clone();
-        silenced.silencer = true;
-        assert_eq!(shot_noise_bonus(&silenced, 1, 0, 0, 0), 22 + 2);
+        let mut nine_mm = ak.clone();
+        nine_mm.damage = "2d6+2".parse().unwrap();
+
+        // Hausregeln examples (no bullet bonus in the examples), −2 per 50 m.
+        // The bonus may go negative: a malus on the hearing check.
+        // AK 5d6: 5 × 3 × 3 = 45 initial
+        assert_eq!(shot_noise_bonus(ak, 0, 200, 0, 0), 37);
+        assert_eq!(shot_noise_bonus(ak, 0, 1200, 0, 0), -3);
+        // 9mm 2d6+2: (2 × 3 + 2) × 3 = 24 initial
+        assert_eq!(shot_noise_bonus(&nine_mm, 0, 200, 0, 0), 16);
+        assert_eq!(shot_noise_bonus(&nine_mm, 0, 1200, 0, 0), -24);
+    }
+
+    #[test]
+    fn test_shot_noise_walls_and_bullets() {
+        let catalog = Weapon::catalog();
+        let ak = catalog
+            .iter()
+            .find(|weapon| weapon.item.name == "AK-47")
+            .unwrap();
+        // 45 initial, −2 per wall, −6 per soundproofed wall
+        assert_eq!(shot_noise_bonus(ak, 0, 0, 2, 0), 41);
+        assert_eq!(shot_noise_bonus(ak, 0, 0, 0, 1), 39);
+        // +2 per bullet fired this round
+        assert_eq!(shot_noise_bonus(ak, 3, 0, 0, 0), 51);
+        // everything combined: 45 + 6 − 4 − 6 − 8 = 33
+        assert_eq!(shot_noise_bonus(ak, 3, 200, 2, 1), 33);
+    }
+
+    #[test]
+    fn test_shot_noise_silencer_halves_initial_loudness() {
+        let catalog = Weapon::catalog();
+        let mut ak = catalog
+            .iter()
+            .find(|weapon| weapon.item.name == "AK-47")
+            .unwrap()
+            .clone();
+        ak.silencer = true;
+        // floor(45 / 2) = 22, as the wiki's formula and example
+        assert_eq!(shot_noise_bonus(&ak, 0, 0, 0, 0), 22);
+        // modifiers apply after halving
+        assert_eq!(shot_noise_bonus(&ak, 1, 50, 1, 0), 22 + 2 - 2 - 2);
     }
 
     #[test]

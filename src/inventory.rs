@@ -227,12 +227,15 @@ impl Inventory {
             .map(|item| &mut **item as &mut dyn InventoryItem)
     }
 
-    pub fn calculate_total_weight(&self) -> i32 {
-        let mut total = 0;
-        for item in &self.items {
-            total += item.get_item().amount * item.get_item().weight_grams;
-        }
-        total
+    /// Total weight in grams: `amount × weight_grams` over all items.
+    ///
+    /// Returns `i64`: single quantities fit in `i32`, but a vehicle load of
+    /// e.g. 1 000 000 000 bullets at 12 g each does not.
+    pub fn calculate_total_weight(&self) -> i64 {
+        self.items
+            .iter()
+            .map(|item| i64::from(item.get_item().amount) * i64::from(item.get_item().weight_grams))
+            .sum()
     }
 
     pub fn push(&mut self, item: Box<dyn InventoryItem>) {
@@ -367,7 +370,6 @@ mod tests {
         let inv = create_simple_inventory();
 
         let serialized = toml::to_string(&inv).unwrap();
-        println!("serialized: {}", serialized);
         let deserialized: Inventory = toml::from_str(&serialized).unwrap();
         assert_eq!(inv, deserialized);
     }
@@ -378,5 +380,35 @@ mod tests {
 
         let total_weight = inv.calculate_total_weight();
         assert_eq!(total_weight, 1500 + 1000 + 1000); // one broomstick and two flak vests
+    }
+
+    fn stack(name: &str, amount: i32, weight_grams: i32) -> Box<Item> {
+        Box::new(Item::new(
+            None,
+            name.to_string(),
+            amount,
+            weight_grams,
+            0,
+            String::new(),
+        ))
+    }
+
+    #[test]
+    fn test_calc_weight_multiplies_by_amount() {
+        let mut inv = Inventory::new();
+        inv.push(stack("Zigaretten", 0, 1));
+        inv.push(stack("Konserven", 30, 400));
+        inv.push(stack("Munition 9mm", 1_000, 12));
+        assert_eq!(inv.calculate_total_weight(), 30 * 400 + 1_000 * 12);
+    }
+
+    #[test]
+    fn test_calc_weight_vehicle_scale_does_not_overflow() {
+        // 1 000 000 000 bullets at 12 g = 12 000 t, far beyond i32 grams
+        let mut inv = Inventory::new();
+        inv.push(stack("Munition 9mm", 1_000_000_000, 12));
+        inv.push(stack("Stahlträger", i32::MAX, i32::MAX));
+        let expected = 12_000_000_000_i64 + i64::from(i32::MAX) * i64::from(i32::MAX);
+        assert_eq!(inv.calculate_total_weight(), expected);
     }
 }

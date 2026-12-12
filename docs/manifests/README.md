@@ -1,0 +1,47 @@
+# Manifests
+
+One manifest per component. A manifest says what the component is for, what it
+exposes, which rules it encodes, and what it does not do yet. If code and
+manifest disagree, fix whichever is wrong in the same change.
+
+## Components
+
+| Manifest | Code | Role |
+|---|---|---|
+| [dice](dice.md) | `src/dice.rs` | Roller trait, dice expressions, skill checks |
+| [character](character.md) | `src/character.rs` | Character sheet, attributes, damage, luck, checks |
+| [health](health.md) | `src/health.rs` | Wound states and their penalties |
+| [advantages](advantages.md) | `src/advantages.rs`, `data/advantages.toml` | Dis-/advantages and the modifier system |
+| [inventory](inventory.md) | `src/inventory.rs` | Inventory, `Item`, `InventoryItem` trait, persistence |
+| [armor](armor.md) | `src/armor.rs` | Armor, hit zones, per-zone degradation |
+| [weapons](weapons.md) | `src/weapons.rs` | Weapons, catalog, fire modes, noise |
+| [melee](melee.md) | `src/melee.rs` | Melee classes, martial arts, DAM |
+| [chargen](chargen.md) | `src/chargen.rs`, `data/lifepath_*.toml` | Creation rules, lifepath, NSC generation |
+| [cli](cli.md) | `src/main.rs`, `src/lib.rs` | Binary and library surface |
+| [rules-sources](rules-sources.md) | `docs/rules/`, `tools/fandom.py` | Where the rules come from, wiki sync |
+| [campaign](campaign.md) | *(planned, M8)* | Workshop trading |
+
+Cross-cutting: [conventions](conventions.md) (units, number types, serde
+rules), [roadmap](roadmap.md) (milestones, issues, what is next).
+
+## Dependency direction
+
+```
+dice  <-  health  <-  character  ->  inventory  <-  armor, weapons
+                          ^   ^
+              advantages -+   +- melee, chargen
+```
+
+`dice`, `health`, `advantages` and `melee` hold pure rules. `character` ties
+them together. Nothing in the library does IO; randomness always arrives
+through the `DieRoller` trait.
+
+## Manifest layout
+
+Each file uses the same headings: Purpose, Public API, Rules encoded, Design
+notes, Persistence, Known gaps. Decision tags like *(Q17)* refer to answered
+questions; the decision is stated in the manifest itself.
+
+## Running the project
+
+See [cli](cli.md).

@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn test_budget_within_thirty() {
         let list = vec![
-            plain("Literat", 10),
+            plain("Lesen und Schreiben", 10),
             plain("Kampfreflexe", 10),
             plain("Stimme", 10),
         ];
@@ -173,13 +173,17 @@ mod tests {
 
     #[test]
     fn test_budget_one_big_plus_five() {
-        // wiki example: Absolutes Gedächtnis (60) + Literat (5) is okay
-        let list = vec![plain("Absolutes Gedächtnis", 60), plain("Lesen", 5)];
-        assert!(validate_budget(&list).is_ok());
-        // … Absolutes Gedächtnis + Literat + Höhere Bildung is not
+        // wiki example: "Absolutes Gedächtnis + Literat ist okay". There is no
+        // "Literat" entry; the list's literacy trait is Lesen und Schreiben (5/10).
         let list = vec![
             plain("Absolutes Gedächtnis", 60),
-            plain("Lesen", 5),
+            plain("Lesen und Schreiben", 5),
+        ];
+        assert!(validate_budget(&list).is_ok());
+        // "Absolutes Gedächtnis + Literat + Höhere Bildung ist es nicht"
+        let list = vec![
+            plain("Absolutes Gedächtnis", 60),
+            plain("Lesen und Schreiben", 5),
             plain("Höhere Bildung", 15),
         ];
         assert!(validate_budget(&list).is_err());

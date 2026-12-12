@@ -108,28 +108,33 @@ impl fmt::Display for Armor {
     }
 }
 
+/// The protective stats of a new armor piece. Only used by [`Armor::new`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArmorStats {
+    /// Stopping power (SP) of every covered zone when new.
+    pub protection_max: i32,
+    /// Zones the armor covers.
+    pub zones: Vec<HitZone>,
+    /// Hard armor absorbs without causing Prellschaden.
+    pub is_hard: bool,
+    /// Reflexes malus while worn.
+    pub encumberance: i32,
+}
+
 impl Armor {
-    pub fn new(
-        name: String,
-        amount: i32,
-        weight_grams: i32,
-        price_eb: i32,
-        comment: String,
-        protection_max: i32,
-        protected_zones: Vec<HitZone>,
-        is_hard: bool,
-        encumberance: i32,
-    ) -> Self {
-        let mut protection_current = BTreeMap::new();
-        for zone in protected_zones {
-            protection_current.insert(zone, protection_max);
-        }
+    /// Creates an armor piece. Every covered zone starts at full protection.
+    pub fn new(item: Item, stats: ArmorStats) -> Self {
+        let protection_current = stats
+            .zones
+            .iter()
+            .map(|&zone| (zone, stats.protection_max))
+            .collect();
         Armor {
-            item: Item::new(None, name, amount, weight_grams, price_eb, comment),
-            protection_max,
+            item,
+            protection_max: stats.protection_max,
             protection_current,
-            is_hard,
-            encumberance,
+            is_hard: stats.is_hard,
+            encumberance: stats.encumberance,
         }
     }
 
@@ -182,6 +187,14 @@ impl Armor {
         }
     }
 
+    /// A penetrating hit wears the zone down by 1. Protection never drops
+    /// below 0: worn-through armor stops nothing, but adds nothing either.
+    fn wear_down(&mut self, zone: HitZone) {
+        if let Some(protection) = self.protection_current.get_mut(&zone) {
+            *protection = (*protection - 1).max(0);
+        }
+    }
+
     /// Armor-piercing weapons halve the effective protection of the armor.
     /// Any remaining damage is halved at the end.
     /// This function also reduces the armor's durability by 1, IF the armor has been penetrated.
@@ -194,8 +207,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = protection;
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
             *remaining_damage = (*remaining_damage + 1) / 2;
         }
@@ -213,8 +225,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = self.protection_current[&zone];
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
         }
         absorbed_damage
@@ -237,8 +248,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = self.protection_current[&zone];
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
         }
         absorbed_damage
@@ -260,8 +270,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = protection;
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
         }
         absorbed_damage
@@ -284,121 +293,156 @@ pub mod tests {
 
     pub fn flak_vest() -> Armor {
         Armor::new(
-            "Flak Vest".to_string(),
-            1,
-            1000,
-            100,
-            "Hard armor with 20 SP".to_string(),
-            20,
-            vec![
-                HitZone::Chest,
-                HitZone::LeftArm,
-                HitZone::RightArm,
-                HitZone::Vitals,
-                HitZone::Stomach,
-            ],
-            true,
-            1,
+            Item::new(
+                None,
+                "Flak Vest".to_string(),
+                1,
+                1000,
+                100,
+                "Hard armor with 20 SP".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 20,
+                zones: vec![
+                    HitZone::Chest,
+                    HitZone::LeftArm,
+                    HitZone::RightArm,
+                    HitZone::Vitals,
+                    HitZone::Stomach,
+                ],
+                is_hard: true,
+                encumberance: 1,
+            },
         )
     }
 
     pub fn kev_shirt() -> Armor {
         Armor::new(
-            "Kevlar Shirt".to_string(),
-            1,
-            1000,
-            100,
-            "Soft armor with 10 SP".to_string(),
-            10,
-            vec![HitZone::Chest, HitZone::Vitals, HitZone::Stomach],
-            false,
-            0,
+            Item::new(
+                None,
+                "Kevlar Shirt".to_string(),
+                1,
+                1000,
+                100,
+                "Soft armor with 10 SP".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 10,
+                zones: vec![HitZone::Chest, HitZone::Vitals, HitZone::Stomach],
+                is_hard: false,
+                encumberance: 0,
+            },
         )
     }
 
     pub fn kevlar_tights() -> Armor {
         Armor::new(
-            "Kevlar Tights".to_string(),
-            1,
-            400,
-            150,
-            "Soft leg armor".to_string(),
-            10,
-            vec![
-                HitZone::LeftLeg,
-                HitZone::RightLeg,
-                HitZone::LeftFoot,
-                HitZone::RightFoot,
-                HitZone::Thighs,
-            ],
-            false,
-            0,
+            Item::new(
+                None,
+                "Kevlar Tights".to_string(),
+                1,
+                400,
+                150,
+                "Soft leg armor".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 10,
+                zones: vec![
+                    HitZone::LeftLeg,
+                    HitZone::RightLeg,
+                    HitZone::LeftFoot,
+                    HitZone::RightFoot,
+                    HitZone::Thighs,
+                ],
+                is_hard: false,
+                encumberance: 0,
+            },
         )
     }
 
     pub fn braces() -> Armor {
         Armor::new(
-            "Braces".to_string(),
-            1,
-            200,
-            100,
-            "Arm braces".to_string(),
-            10,
-            vec![HitZone::LeftArm, HitZone::RightArm],
-            false,
-            0,
+            Item::new(
+                None,
+                "Braces".to_string(),
+                1,
+                200,
+                100,
+                "Arm braces".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 10,
+                zones: vec![HitZone::LeftArm, HitZone::RightArm],
+                is_hard: false,
+                encumberance: 0,
+            },
         )
     }
 
     pub fn long_leather_cloak() -> Armor {
         Armor::new(
-            "Long Leather Cloak".to_string(),
-            1,
-            1500,
-            300,
-            "Long protective cloak".to_string(),
-            4,
-            vec![
-                HitZone::LeftArm,
-                HitZone::RightArm,
-                HitZone::Chest,
-                HitZone::Shoulders,
-                HitZone::Vitals,
-                HitZone::Thighs,
-                HitZone::Stomach,
-                HitZone::LeftLeg,
-                HitZone::RightLeg,
-            ],
-            false,
-            0,
+            Item::new(
+                None,
+                "Long Leather Cloak".to_string(),
+                1,
+                1500,
+                300,
+                "Long protective cloak".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 4,
+                zones: vec![
+                    HitZone::LeftArm,
+                    HitZone::RightArm,
+                    HitZone::Chest,
+                    HitZone::Shoulders,
+                    HitZone::Vitals,
+                    HitZone::Thighs,
+                    HitZone::Stomach,
+                    HitZone::LeftLeg,
+                    HitZone::RightLeg,
+                ],
+                is_hard: false,
+                encumberance: 0,
+            },
         )
     }
 
     pub fn leather_boots() -> Armor {
         Armor::new(
-            "Leather Boots".to_string(),
-            1,
-            800,
-            100,
-            "Hard leather boots".to_string(),
-            4,
-            vec![HitZone::LeftFoot, HitZone::RightFoot],
-            true,
-            0,
+            Item::new(
+                None,
+                "Leather Boots".to_string(),
+                1,
+                800,
+                100,
+                "Hard leather boots".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 4,
+                zones: vec![HitZone::LeftFoot, HitZone::RightFoot],
+                is_hard: true,
+                encumberance: 0,
+            },
         )
     }
 
     pub fn helmet() -> Armor {
         Armor::new(
-            "Helmet".to_string(),
-            1,
-            1000,
-            250,
-            "Hard head protection".to_string(),
-            15,
-            vec![HitZone::Head],
-            true,
-            0,
+            Item::new(
+                None,
+                "Helmet".to_string(),
+                1,
+                1000,
+                250,
+                "Hard head protection".to_string(),
+            ),
+            ArmorStats {
+                protection_max: 15,
+                zones: vec![HitZone::Head],
+                is_hard: true,
+                encumberance: 0,
+            },
         )
     }
 
@@ -494,6 +538,41 @@ pub mod tests {
         assert_eq!(damage_result.remaining_damage, 1000);
         assert_eq!(damage_result.absorbed_damage, 0);
         assert_eq!(armor.protection_current.get(&HitZone::Chest), Some(&10));
+    }
+
+    #[test]
+    fn test_worn_through_armor_stops_nothing_and_adds_nothing() {
+        let mut armor = braces(); // soft, 10 SP on both arms
+        for _ in 0..10 {
+            armor.hit(20, HitZone::LeftArm, DamageType::Blunt);
+        }
+        assert_eq!(armor.protection_current.get(&HitZone::LeftArm), Some(&0));
+        for damage_type in [
+            DamageType::Blunt,
+            DamageType::ArmorPiercing,
+            DamageType::HollowPoint,
+            DamageType::Slashing,
+            DamageType::Fire,
+        ] {
+            let result = armor.hit(20, HitZone::LeftArm, damage_type);
+            let expected_remaining = if damage_type == DamageType::ArmorPiercing {
+                10 // AP halves what gets through
+            } else {
+                20
+            };
+            assert_eq!(
+                result,
+                DamageResult {
+                    remaining_damage: expected_remaining,
+                    absorbed_damage: 0,
+                },
+                "{:?}",
+                damage_type
+            );
+            assert_eq!(armor.protection_current.get(&HitZone::LeftArm), Some(&0));
+        }
+        // the other arm is untouched
+        assert_eq!(armor.protection_current.get(&HitZone::RightArm), Some(&10));
     }
 
     fn test_armor_hit(

@@ -28,11 +28,11 @@ pub struct Character {
     /// Malus from pure bruise damage, applied to (and consumed by) the
     /// character's next check.
     pub pending_roll_malus: i32,
-    /// Healing progress in half-points: a healer day counts 2, a day without
-    /// counts 1; every 2 half-points heal 1 damage (see [`Character::rest_day`]).
+    /// Healing progress in quarter-days: every 4 quarters heal 1 damage
+    /// (see [`Character::rest_day`]).
     pub healing_progress: i32,
     /// Available luck points. A persistent pool: spending survives the session,
-    /// [`Character::start_session`] regenerates half the current base LUCK
+    /// [`Character::start_session`] regenerates half the permanent LUCK
     /// (rounded up). See [`Character::start_session`] for the three luck levels.
     pub current_luck: i32,
     pub damage_notes: String,
@@ -117,30 +117,36 @@ impl fmt::Display for Attributes {
     }
 }
 
-/// Represents a character attribute with base and current values.
+/// The stored levels of one attribute (Q36):
 ///
-/// - `base`: The attribute value at character creation (natural/starting value)
-/// - `actual`: The "current" value including semi-permanent modifications
-///   (cyberware, training, long-term injuries). This is what appears on the
-///   character sheet and persists between sessions.
+/// - `original`: what the character had naturally, born or built that way.
+///   Set at character creation, never changes.
+/// - `permanent`: `original` plus what the character gained or lost through
+///   their life: lifepath, critical wounds, cyberware, permanent trauma,
+///   training. This is what the character sheet shows.
 ///
-/// For momentary effects (drugs, encumbrance, combat boosts), use
-/// `Character::effective_attribute()` which calculates the actual roll value.
+/// Permanent dis-/advantages also belong to the permanent level, but are
+/// kept on the character and added by [`Character::permanent_attribute`].
+/// The value "right now" (wounds, encumbrance, drugs) is
+/// [`Character::effective_attribute`].
 #[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AttributeValue {
-    pub base: i32,
-    pub actual: i32,
+    pub original: i32,
+    pub permanent: i32,
 }
 
 impl AttributeValue {
-    pub fn new(actual: i32, base: i32) -> Self {
-        AttributeValue { base, actual }
+    pub fn new(original: i32, permanent: i32) -> Self {
+        AttributeValue {
+            original,
+            permanent,
+        }
     }
 }
 
 impl fmt::Display for AttributeValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.actual, self.base)
+        write!(f, "{}/{}", self.permanent, self.original)
     }
 }
 
@@ -163,21 +169,27 @@ pub struct HitOutcome {
     pub through_and_through: bool,
 }
 
+/// The nine attribute values a new character starts with.
+///
+/// Only used by [`Character::new`]. Named fields instead of nine positional
+/// `i32` arguments, so the values can't be passed in the wrong order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConstructorAttributes {
+    pub att: i32,
+    pub mov: i32,
+    pub coo: i32,
+    pub emp: i32,
+    pub luck: i32,
+    pub int: i32,
+    pub body: i32,
+    pub refl: i32,
+    pub tec: i32,
+}
+
 impl Character {
-    pub fn new(
-        name: String,
-        role: String,
-        age: i32,
-        att: i32,
-        mov: i32,
-        coo: i32,
-        emp: i32,
-        luck: i32,
-        int: i32,
-        body: i32,
-        refl: i32,
-        tec: i32,
-    ) -> Self {
+    /// Creates a character. Every attribute starts with `original` and `permanent`
+    /// set to the given value; the luck pool starts full.
+    pub fn new(name: String, role: String, age: i32, attributes: ConstructorAttributes) -> Self {
         let mut character = Character {
             name,
             role,
@@ -189,75 +201,27 @@ impl Character {
             current_bruise: 0,
             pending_roll_malus: 0,
             healing_progress: 0,
-            current_luck: luck,
+            current_luck: attributes.luck,
             damage_notes: "".to_string(),
             skills: Vec::new(),
             advantages: Vec::new(),
         };
 
-        character.attributes.insert(
-            Attribute::Attractiveness,
-            AttributeValue {
-                base: att,
-                actual: att,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Move,
-            AttributeValue {
-                base: mov,
-                actual: mov,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Coolness,
-            AttributeValue {
-                base: coo,
-                actual: coo,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Empathy,
-            AttributeValue {
-                base: emp,
-                actual: emp,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Luck,
-            AttributeValue {
-                base: luck,
-                actual: luck,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Intelligence,
-            AttributeValue {
-                base: int,
-                actual: int,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Body,
-            AttributeValue {
-                base: body,
-                actual: body,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Reflexes,
-            AttributeValue {
-                base: refl,
-                actual: refl,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Tech,
-            AttributeValue {
-                base: tec,
-                actual: tec,
-            },
-        );
+        for (attribute, value) in [
+            (Attribute::Attractiveness, attributes.att),
+            (Attribute::Move, attributes.mov),
+            (Attribute::Coolness, attributes.coo),
+            (Attribute::Empathy, attributes.emp),
+            (Attribute::Luck, attributes.luck),
+            (Attribute::Intelligence, attributes.int),
+            (Attribute::Body, attributes.body),
+            (Attribute::Reflexes, attributes.refl),
+            (Attribute::Tech, attributes.tec),
+        ] {
+            character
+                .attributes
+                .insert(attribute, AttributeValue::new(value, value));
+        }
 
         character
     }
@@ -276,10 +240,10 @@ Character {{ \n\
         );
     }
 
-    /// Body Type Modifier
-    /// How much damage gets reduced when being hit, based on the body stat.
+    /// Body Type Modifier: how much damage gets reduced when being hit.
+    /// Based on the permanent BODY, dis-/advantages included (Q36).
     pub fn btm(&self) -> i32 {
-        match self.attributes.get(&Attribute::Body).unwrap().actual {
+        match self.permanent_attribute(Attribute::Body) {
             ..=2 => 0,
             3..=4 => 1,
             5..=7 => 2,
@@ -338,7 +302,13 @@ Character {{ \n\
     /// 1 per two days without (progress carries over between days).
     /// Schnelle Heilung (healing-rate tag +1) doubles the rate,
     /// Langsame Heilung (−1) halves it.
+    ///
+    /// The rest also clears the leftover Prellschaden scale and the pending
+    /// Prellschaden malus, so neither reaches the morning-after
+    /// [`Character::complication_check`] (Q35).
     pub fn rest_day(&mut self, healer_present: bool) {
+        self.current_bruise = 0;
+        self.pending_roll_malus = 0;
         if self.current_damage == 0 || self.wound_state() == WoundState::Dead {
             return;
         }
@@ -358,12 +328,9 @@ Character {{ \n\
     }
 
     /// The hand-to-hand damage modifier (DAM, "DAMAGE MOD" on the sheet),
-    /// based on the sheet BODY plus advantage modifiers.
+    /// based on the permanent BODY.
     pub fn dam(&self) -> i32 {
-        dam_for_body(
-            self.attributes.get(&Attribute::Body).unwrap().actual
-                + self.modifier_for_attribute(Attribute::Body),
-        )
+        dam_for_body(self.permanent_attribute(Attribute::Body))
     }
 
     fn skill_level(&self, name: &str) -> Option<i32> {
@@ -398,15 +365,13 @@ Character {{ \n\
             self.effective_attribute(Attribute::Reflexes),
             self.melee_level(class),
         );
-        self.spend_luck(luck)?;
-        let malus = std::mem::take(&mut self.pending_roll_malus);
-        Ok(skill_check(
-            attribute_value - malus,
+        self.roll_check(
+            attribute_value,
             level,
             luck,
             Difficulty::Custom(target),
             roller,
-        ))
+        )
     }
 
     /// Rolls a dodge: always uses the general melee level (capped at 3),
@@ -423,15 +388,7 @@ Character {{ \n\
                 .unwrap_or(0)
                 .min(MELEE_GENERAL_CAP),
         );
-        self.spend_luck(luck)?;
-        let malus = std::mem::take(&mut self.pending_roll_malus);
-        Ok(skill_check(
-            attribute_value - malus,
-            level,
-            luck,
-            difficulty,
-            roller,
-        ))
+        self.roll_check(attribute_value, level, luck, difficulty, roller)
     }
 
     /// Rolls a martial arts action: REF + style skill + the style's
@@ -452,15 +409,13 @@ Character {{ \n\
             )
         })?;
         let attribute_value = self.effective_attribute(Attribute::Reflexes);
-        self.spend_luck(luck)?;
-        let malus = std::mem::take(&mut self.pending_roll_malus);
-        Ok(skill_check(
-            attribute_value + style.key_attack_bonus(action) - malus,
+        self.roll_check(
+            attribute_value + style.key_attack_bonus(action),
             level,
             luck,
             difficulty,
             roller,
-        ))
+        )
     }
 
     /// Rolls the damage of a martial arts action: base dice + DAM (where the
@@ -500,18 +455,17 @@ Character {{ \n\
                     self.name, skill_name
                 )
             })?;
-        let (attribute_value, skill_level) = (self.effective_attribute(skill.base), skill.level);
+        let (attribute_value, skill_level) =
+            (self.effective_attribute(skill.attribute), skill.level);
         let advantage_bonus = self.modifier_for_skill(skill_name);
         let weapon_bonus = weapon.weapon_accuracy + if weapon.scope { 1 } else { 0 };
-        self.spend_luck(luck)?;
-        let malus = std::mem::take(&mut self.pending_roll_malus);
-        Ok(skill_check(
-            attribute_value + advantage_bonus + weapon_bonus - malus,
+        self.roll_check(
+            attribute_value + advantage_bonus + weapon_bonus,
             skill_level,
             luck,
             difficulty,
             roller,
-        ))
+        )
     }
 
     /// Rolls a weapon's damage. Melee weapons add the wielder's DAM.
@@ -532,19 +486,27 @@ Character {{ \n\
     /// wound category's Stun malus (Light −0, Serious −1, Critical −2,
     /// Mortal 0 −3, one more per Mortal step).
     ///
-    /// Uses the sheet BODY (plus advantage modifiers) WITHOUT the wound
-    /// thirding — the category malus already covers the wound effect;
-    /// applying both would double-count.
+    /// Uses the permanent BODY ([`Character::permanent_attribute`]), NOT the wound-reduced value:
+    /// adrenaline keeps a fighter at their personal maximum, and the wound
+    /// penalty must not feed back into the question of going down. The stun
+    /// malus above is the only wound effect (Q21).
+    ///
+    /// The player may commit luck, deducted like in
+    /// [`Character::check_skill`]. The pending Prellschaden malus does not
+    /// apply: it hinders active decisions, not the body's reaction (Q35).
     ///
     /// On a failure the character is out of the fight (KO, on the floor
     /// screaming, …) and may repeat the roll every round; the first success
     /// means recovery. On a critical failure the GM decides — usually out
     /// for longer.
-    pub fn ko_check(&self, roller: &mut dyn DieRoller) -> CheckResult {
-        let body = self.attributes.get(&Attribute::Body).unwrap().actual
-            + self.modifier_for_attribute(Attribute::Body)
-            - self.wound_state().ko_malus();
-        skill_check(body, 0, 0, Difficulty::Custom(10), roller)
+    pub fn ko_check(
+        &mut self,
+        luck: i32,
+        roller: &mut dyn DieRoller,
+    ) -> Result<CheckResult, String> {
+        let body = self.permanent_attribute(Attribute::Body) - self.wound_state().ko_malus();
+        self.spend_luck(luck)?;
+        Ok(skill_check(body, 0, luck, Difficulty::Custom(10), roller))
     }
 
     /// The crippling check for one critical-or-worse injury, rolled directly
@@ -564,38 +526,48 @@ Character {{ \n\
     }
 
     /// The morning-after complication check: BODY against 10 + current damage.
-    /// With a healer present (practically always) no check is needed and
-    /// `None` is returned. A failed check means complications — interpreting
-    /// them is up to the GM.
+    /// With a healer present (practically always) no check is needed,
+    /// no luck is spent and `Ok(None)` is returned. A failed check means
+    /// complications — interpreting them is up to the GM.
+    ///
+    /// One check per day, covering all current damage. Worse wounds make it
+    /// harder through the target only: the check measures how well the body
+    /// handles hardship, so it uses the permanent BODY ([`Character::permanent_attribute`]) with no wound
+    /// reduction and no stun malus (Q35). The player may commit luck, deducted
+    /// like in [`Character::check_skill`]. The pending Prellschaden malus was
+    /// already cleared by the night's [`Character::rest_day`].
     pub fn complication_check(
         &mut self,
         healer_present: bool,
+        luck: i32,
         roller: &mut dyn DieRoller,
-    ) -> Option<CheckResult> {
+    ) -> Result<Option<CheckResult>, String> {
         if healer_present {
-            return None;
+            return Ok(None);
         }
+        let body = self.permanent_attribute(Attribute::Body);
         let difficulty = Difficulty::Custom(10 + self.current_damage);
-        Some(skill_check(
-            self.effective_attribute(Attribute::Body),
-            0,
-            0,
-            difficulty,
-            roller,
-        ))
+        self.spend_luck(luck)?;
+        Ok(Some(skill_check(body, 0, luck, difficulty, roller)))
     }
 
-    /// Returns the effective attribute value for dice rolls, including all
-    /// temporary modifiers (advantages, wound penalties, encumbrance, etc.).
+    /// The permanent level of an attribute (Q36): the sheet value plus
+    /// dis-/advantage modifiers. Wounds, encumbrance and drugs do not change
+    /// it; those are in [`Character::effective_attribute`].
+    pub fn permanent_attribute(&self, attr: Attribute) -> i32 {
+        self.attributes[&attr].permanent + self.modifier_for_attribute(attr)
+    }
+
+    /// The effective level of an attribute (Q36): the value "right now",
+    /// used for dice rolls.
     ///
-    /// Order: advantage modifiers adjust the sheet value, wound penalties
-    /// modify that, encumbrance maluses are subtracted afterwards, the result
-    /// never drops below 0 (see Q19).
+    /// Order: wound penalties modify the [permanent](Character::permanent_attribute)
+    /// value, encumbrance maluses are subtracted afterwards, the result never
+    /// drops below 0 (see Q19).
     pub fn effective_attribute(&self, attr: Attribute) -> i32 {
-        let mut value = self.wound_state().modify_attribute(
-            attr,
-            self.attributes[&attr].actual + self.modifier_for_attribute(attr),
-        );
+        let mut value = self
+            .wound_state()
+            .modify_attribute(attr, self.permanent_attribute(attr));
 
         match attr {
             Attribute::Reflexes => {
@@ -610,8 +582,12 @@ Character {{ \n\
     /// Calculates the malus to movement and reflexes based on encumberance
     pub fn encumberance(&self) -> i32 {
         let inventory_weight = self.inventory.calculate_total_weight();
-        let capacity = self.carry_capacity();
-        match (inventory_weight * 10) / capacity {
+        let capacity = i64::from(self.carry_capacity());
+        if capacity == 0 {
+            // BODY 0 carries nothing: any load is the maximum malus
+            return if inventory_weight > 0 { 8 } else { 0 };
+        }
+        match inventory_weight.saturating_mul(10) / capacity {
             ..=4 => 0,
             5..=6 => 1,
             7..=9 => 2,
@@ -621,10 +597,11 @@ Character {{ \n\
         }
     }
 
-    /// Looks up the carry capacity of the character
-    /// Returns grams.
+    /// Carry capacity in grams: effective BODY × 10 kg, so wounds lower it
+    /// (Q36). The effective BODY has no encumbrance malus, so this does not
+    /// loop through [`Character::encumberance`].
     pub fn carry_capacity(&self) -> i32 {
-        self.attributes.get(&Attribute::Body).unwrap().actual.max(0) * 10000
+        self.effective_attribute(Attribute::Body) * 10000
     }
 
     /// Looks up the deadlift capacity of the character
@@ -848,23 +825,23 @@ Character {{ \n\
     /// Starts a new game session: regenerates luck points.
     ///
     /// Luck has three levels:
-    /// - starting base (`AttributeValue.base`): the chargen value, never changes
-    /// - current base (`AttributeValue.actual`): permanently reducible via
+    /// - `original` LUCK: the chargen value, never changes
+    /// - `permanent` LUCK: permanently reducible via
     ///   [`Character::sacrifice_luck`]; regeneration rate and cap come from here
-    /// - current pool (`Character.current_luck`): fluctuates with every roll
+    /// - the pool (`Character.current_luck`): fluctuates with every roll
     ///
-    /// Regenerates half the current base (rounded up), capped at the current
-    /// base. Example: current base 9, 8 already spent (1 left) → +5 → 6.
+    /// Regenerates half the permanent LUCK (rounded up), capped at the
+    /// permanent LUCK. Example: permanent 9, 8 already spent (1 left) → +5 → 6.
     pub fn start_session(&mut self) {
         let luck = self.attributes.get(&Attribute::Luck).unwrap();
-        let regenerated = (luck.actual + 1) / 2;
-        self.current_luck = (self.current_luck + regenerated).min(luck.actual);
+        let regenerated = (luck.permanent + 1) / 2;
+        self.current_luck = (self.current_luck + regenerated).min(luck.permanent);
     }
 
     /// Permanently sacrifices luck for an extreme "the world now turns in your
-    /// favor" event: lowers the current base LUCK (`actual`), which also lowers
-    /// the regeneration rate and cap. The starting base is untouched. The
-    /// current pool is clamped to the new base if it now exceeds it.
+    /// favor" event: lowers the permanent LUCK, which also lowers the
+    /// regeneration rate and cap. The original LUCK is untouched. The pool is
+    /// clamped to the new permanent LUCK if it now exceeds it.
     pub fn sacrifice_luck(&mut self, points: i32) -> Result<(), String> {
         if points < 0 {
             return Err(format!(
@@ -873,14 +850,14 @@ Character {{ \n\
             ));
         }
         let luck = self.attributes.get_mut(&Attribute::Luck).unwrap();
-        if points > luck.actual {
+        if points > luck.permanent {
             return Err(format!(
-                "Character '{}' has only {} base luck, tried to sacrifice {}",
-                self.name, luck.actual, points
+                "Character '{}' has only {} permanent luck, tried to sacrifice {}",
+                self.name, luck.permanent, points
             ));
         }
-        luck.actual -= points;
-        self.current_luck = self.current_luck.min(luck.actual);
+        luck.permanent -= points;
+        self.current_luck = self.current_luck.min(luck.permanent);
         Ok(())
     }
 
@@ -912,18 +889,16 @@ Character {{ \n\
                     self.name, skill_name
                 )
             })?;
-        let (attribute_value, skill_level) = (self.effective_attribute(skill.base), skill.level);
+        let (attribute_value, skill_level) =
+            (self.effective_attribute(skill.attribute), skill.level);
         let advantage_bonus = self.modifier_for_skill(skill_name);
-        self.spend_luck(luck)?;
-        // pure bruise damage puts a malus on the NEXT roll — consume it
-        let malus = std::mem::take(&mut self.pending_roll_malus);
-        Ok(skill_check(
-            attribute_value + advantage_bonus - malus,
+        self.roll_check(
+            attribute_value + advantage_bonus,
             skill_level,
             luck,
             difficulty,
             roller,
-        ))
+        )
     }
 
     /// Rolls a check on a bare attribute (untrained, skill level 0).
@@ -936,22 +911,30 @@ Character {{ \n\
         roller: &mut dyn DieRoller,
     ) -> Result<CheckResult, String> {
         let attribute_value = self.effective_attribute(attribute);
+        self.roll_check(attribute_value, 0, luck, difficulty, roller)
+    }
+
+    /// The common path of every player check: spends the committed luck
+    /// (errors without rolling if the pool is too small), consumes the
+    /// pending Prellschaden malus (it applies to exactly one roll), and rolls.
+    fn roll_check(
+        &mut self,
+        value: i32,
+        level: i32,
+        luck: i32,
+        difficulty: Difficulty,
+        roller: &mut dyn DieRoller,
+    ) -> Result<CheckResult, String> {
         self.spend_luck(luck)?;
         let malus = std::mem::take(&mut self.pending_roll_malus);
-        Ok(skill_check(
-            attribute_value - malus,
-            0,
-            luck,
-            difficulty,
-            roller,
-        ))
+        Ok(skill_check(value - malus, level, luck, difficulty, roller))
     }
 
     pub fn print_skills(&self) {
         println!("Skills:");
         for skill in &self.skills {
-            let attr = self.attributes.get(&skill.base).unwrap();
-            let total = skill.level + attr.actual;
+            let attr = self.attributes.get(&skill.attribute).unwrap();
+            let total = skill.level + attr.permanent;
             println!("\t {}: {}", skill.name, total);
         }
     }
@@ -960,7 +943,8 @@ Character {{ \n\
 #[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Skill {
     pub name: String,
-    pub base: Attribute,
+    /// The governing attribute (Pistole → REF).
+    pub attribute: Attribute,
     pub level: i32,
     pub level_up_modifier: i32,
 }
@@ -969,20 +953,20 @@ impl Skill {
     pub fn print(self) {
         println!(
             "Skillname {} {{
-            \tbase: {}
+            \tattribute: {}
             \tlevel: {}
             \tlevel up modifier: {}
         }}",
-            self.name, self.base, self.level, self.level_up_modifier
+            self.name, self.attribute, self.level, self.level_up_modifier
         )
     }
 
-    pub fn new(name: String, base: Attribute, level: i32, level_up_modifierer: i32) -> Self {
+    pub fn new(name: String, attribute: Attribute, level: i32, level_up_modifier: i32) -> Self {
         Skill {
             name,
-            base,
+            attribute,
             level,
-            level_up_modifier: level_up_modifierer,
+            level_up_modifier,
         }
     }
 }
@@ -991,8 +975,8 @@ impl fmt::Display for Skill {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "name: {}, level: {}, base: {}",
-            self.name, self.level, self.base
+            "name: {}, level: {}, attribute: {}",
+            self.name, self.level, self.attribute
         )
     }
 }
@@ -1028,22 +1012,23 @@ mod tests {
     use super::*;
     use crate::armor::tests::*;
     use crate::inventory::Item;
-    use toml;
 
     fn populated_character() -> Character {
         let mut character = Character::new(
             "test-Name".to_string(),
             "test-Role".to_string(),
             25,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
+            ConstructorAttributes {
+                att: 10,
+                mov: 10,
+                coo: 10,
+                emp: 10,
+                luck: 10,
+                int: 10,
+                body: 10,
+                refl: 10,
+                tec: 10,
+            },
         );
         let kevlar_shirt = kev_shirt();
         let kevlar_shirt_uuid = kevlar_shirt.item.uuid;
@@ -1088,13 +1073,13 @@ mod tests {
         let mut roller = crate::dice::SequenceRoller::new(vec![]);
         let outcome = character.hit(damage, zone, DamageType::Blunt, false, &mut roller);
         let test_context = "multi-layer-arm";
-        assert_armor_protection(&character,test_context,"Kevlar Shirt",       zone,  0, HitZone::Chest,   10,);
-        assert_armor_protection(&character,test_context,"Flak Vest",          zone, 19, HitZone::Chest,   20,);
-        assert_armor_protection(&character,test_context,"Kevlar Tights",      zone,  0, HitZone::LeftLeg, 10,);
-        assert_armor_protection(&character,test_context,"Leather Boots",      zone,  0, HitZone::LeftFoot, 4,);
-        assert_armor_protection(&character,test_context,"Long Leather Cloak", zone,  3, HitZone::Chest,    4,);
-        assert_armor_protection(&character,test_context,"Braces",             zone,  9, HitZone::LeftArm, 10,);
-        assert_armor_protection(&character,test_context,"Helmet",             zone,  0, HitZone::Head,    15,);
+        assert_armor_protection(&character,test_context,"Kevlar Shirt",       zone,     None, HitZone::Chest,    Some(10));
+        assert_armor_protection(&character,test_context,"Flak Vest",          zone, Some(19), HitZone::Chest,    Some(20));
+        assert_armor_protection(&character,test_context,"Kevlar Tights",      zone,     None, HitZone::LeftLeg,  Some(10));
+        assert_armor_protection(&character,test_context,"Leather Boots",      zone,     None, HitZone::LeftFoot, Some(4));
+        assert_armor_protection(&character,test_context,"Long Leather Cloak", zone,  Some(3), HitZone::Chest,    Some(4));
+        assert_armor_protection(&character,test_context,"Braces",             zone,  Some(9), HitZone::LeftArm,  Some(10));
+        assert_armor_protection(&character,test_context,"Helmet",             zone,     None, HitZone::Head,     Some(15));
 
         // soft armor on arm (braces 10 + cloak 4) = 14 -> Prellschaden
         // hard armor on arm (flak vest) absorbs 20 without consequence
@@ -1118,13 +1103,13 @@ mod tests {
         let mut roller = crate::dice::SequenceRoller::new(vec![]);
         character.hit(damage, zone, DamageType::Blunt, false, &mut roller);
         let test_context = "multi-layer-head";
-        assert_armor_protection(&character,test_context,"Kevlar Shirt",       zone,  0, HitZone::Chest,   10,);
-        assert_armor_protection(&character,test_context,"Flak Vest",          zone,  0, HitZone::Chest,   20,);
-        assert_armor_protection(&character,test_context,"Kevlar Tights",      zone,  0, HitZone::LeftLeg, 10,);
-        assert_armor_protection(&character,test_context,"Leather Boots",      zone,  0, HitZone::LeftFoot, 4,);
-        assert_armor_protection(&character,test_context,"Long Leather Cloak", zone,  0, HitZone::Chest,    4,);
-        assert_armor_protection(&character,test_context,"Braces",             zone,  0, HitZone::LeftArm, 10,);
-        assert_armor_protection(&character,test_context,"Helmet",             zone, 14, HitZone::Vitals,   0,);
+        assert_armor_protection(&character,test_context,"Kevlar Shirt",       zone,     None, HitZone::Chest,    Some(10));
+        assert_armor_protection(&character,test_context,"Flak Vest",          zone,     None, HitZone::Chest,    Some(20));
+        assert_armor_protection(&character,test_context,"Kevlar Tights",      zone,     None, HitZone::LeftLeg,  Some(10));
+        assert_armor_protection(&character,test_context,"Leather Boots",      zone,     None, HitZone::LeftFoot, Some(4));
+        assert_armor_protection(&character,test_context,"Long Leather Cloak", zone,     None, HitZone::Chest,    Some(4));
+        assert_armor_protection(&character,test_context,"Braces",             zone,     None, HitZone::LeftArm,  Some(10));
+        assert_armor_protection(&character,test_context,"Helmet",             zone, Some(14), HitZone::Vitals,   None);
 
         // hard helmet absorbs 15 without Prellschaden; 1 remains.
         // BTM can't reduce below 1 real damage. Head damage is doubled.
@@ -1189,7 +1174,8 @@ mod tests {
     #[test]
     fn test_gunshot_penetration_cap() {
         let mut character = unencumbered_shooter(); // BODY 10, BTM 4, no armor
-                                                    // 20 incoming, gunshot: cap roll d10 = 3 -> max 4 + 3 = 7 before through-and-through
+                                                    // 20 incoming, gunshot: cap roll d10 = 3 -> max 4 + 3 = 7 before
+                                                    // the shot exits through the back
         let mut roller = crate::dice::SequenceRoller::new(vec![3]);
         let outcome = character.hit(20, HitZone::Stomach, DamageType::Blunt, true, &mut roller);
         assert!(outcome.through_and_through);
@@ -1200,12 +1186,25 @@ mod tests {
 
     #[test]
     fn test_melee_hit_is_not_capped() {
-        let mut character = unencumbered_shooter();
-        let mut roller = crate::dice::SequenceRoller::new(vec![]);
-        let outcome = character.hit(20, HitZone::Stomach, DamageType::Blunt, false, &mut roller);
-        assert!(!outcome.through_and_through);
-        // 20 - BTM 4 = 16 real: 8+ -> stomach crippled, at least Mortal 0
-        assert!(outcome.real_damage >= 16);
+        // an empty roller proves the penetration-cap die is never rolled
+        for (damage, expected) in [(20, 16), (40, 36)] {
+            let mut character = unencumbered_shooter(); // BTM 4
+            let mut roller = crate::dice::SequenceRoller::new(vec![]);
+            let outcome = character.hit(
+                damage,
+                HitZone::Stomach,
+                DamageType::Blunt,
+                false,
+                &mut roller,
+            );
+            assert!(!outcome.through_and_through);
+            // damage − BTM 4, all of it real: 8+ cripples the stomach
+            assert_eq!(outcome.real_damage, expected);
+            assert_eq!(character.current_damage, expected);
+            assert!(character
+                .damage_notes
+                .starts_with("HitZone Stomach destroyed"));
+        }
     }
 
     #[test]
@@ -1240,8 +1239,8 @@ mod tests {
         let outcome = character.take_damage(0, HitZone::Chest);
         assert_eq!(outcome.real_damage, 0);
 
-        // three hits of 3 damage each: BTM 4 can only convert damage-1 = 2
-        // -> each hit: 1 real damage + 2 bruise
+        // hits of 3 damage: BTM 4 can only convert damage-1 = 2
+        // -> each hit: 1 real damage + 2 bruise. Two hits first:
         for _ in 0..2 {
             character.take_damage(3, HitZone::Chest);
         }
@@ -1333,20 +1332,62 @@ mod tests {
         let mut character = unencumbered_shooter(); // BODY 10
         character.current_damage = 4;
         let mut roller = crate::dice::SequenceRoller::new(vec![]);
-        assert!(character.complication_check(true, &mut roller).is_none());
+        assert!(character
+            .complication_check(true, 0, &mut roller)
+            .unwrap()
+            .is_none());
 
         // without healer: BODY vs 10 + damage = 14. BODY 10 + die 5 = 15: passed.
         let mut roller = crate::dice::SequenceRoller::new(vec![5]);
-        let result = character.complication_check(false, &mut roller).unwrap();
+        let result = character
+            .complication_check(false, 0, &mut roller)
+            .unwrap()
+            .unwrap();
         assert_eq!(result.target, 14);
         assert!(result.outcome.is_success());
 
-        // heavily wounded: wound penalties make BODY worse (Mortal thirds it)
+        // Mortal 1: worse wounds only raise the target. BODY stays 10, not
+        // thirded and without stun malus: 10 + die 10 + 4 = 24 vs 24 passes.
         character.current_damage = 14;
-        let mut roller = crate::dice::SequenceRoller::new(vec![5]);
-        let result = character.complication_check(false, &mut roller).unwrap();
-        // effective BODY 4 + die 5 = 9 vs 24: failed
-        assert!(!result.outcome.is_success());
+        let mut roller = crate::dice::SequenceRoller::new(vec![10, 4]);
+        let result = character
+            .complication_check(false, 0, &mut roller)
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.target, 24);
+        assert_eq!(result.total, 24);
+        assert!(result.outcome.is_success());
+    }
+
+    #[test]
+    fn test_rest_day_clears_bruise_and_pending_malus() {
+        let mut character = unencumbered_shooter();
+        character.current_damage = 2;
+        character.current_bruise = 3;
+        character.pending_roll_malus = 3;
+        character.rest_day(false);
+        assert_eq!(character.current_bruise, 0);
+        assert_eq!(character.pending_roll_malus, 0);
+        // also without any damage to heal
+        character.current_damage = 0;
+        character.current_bruise = 4;
+        character.pending_roll_malus = 1;
+        character.rest_day(true);
+        assert_eq!(character.current_bruise, 0);
+        assert_eq!(character.pending_roll_malus, 0);
+    }
+
+    #[test]
+    fn test_ko_check_ignores_pending_malus() {
+        let mut character = unencumbered_shooter(); // BODY 10
+        character.current_damage = 22; // Mortal 2: stun −5 -> BODY 5
+        character.pending_roll_malus = 3;
+        // 5 + die 2 = 7, not 4
+        let mut roller = crate::dice::SequenceRoller::new(vec![2]);
+        let result = character.ko_check(0, &mut roller).unwrap();
+        assert_eq!(result.total, 7);
+        // the malus stays for the character's next own roll
+        assert_eq!(character.pending_roll_malus, 3);
     }
 
     #[test]
@@ -1355,10 +1396,10 @@ mod tests {
         let mut character = unencumbered_shooter(); // REF 8, Pistole 4
         character.advantages.push(
             Advantage::new(
-                "Maschinenflüsterer".to_string(),
+                "Pistolenexperte (Testwert)".to_string(),
                 AdvantageKind::Advantage,
                 10,
-                "+3 auf Wartung und Reparatur".to_string(),
+                "+3 auf Pistole".to_string(),
             )
             .with_modifier(ModifierTarget::Skill("Pistole".to_string()), 3),
         );
@@ -1499,28 +1540,80 @@ mod tests {
 
         // uninjured: BODY 10 vs 10 -> auto-success, no roll needed
         let mut roller = crate::dice::SequenceRoller::new(vec![]);
-        let result = character.ko_check(&mut roller);
+        let result = character.ko_check(0, &mut roller).unwrap();
         assert_eq!(result.outcome, crate::dice::Outcome::AutoSuccess);
 
         // Serious (Stun -1): BODY 9 + die 2 = 11 vs 10 -> recovers
         character.current_damage = 6;
         let mut roller = crate::dice::SequenceRoller::new(vec![2]);
-        assert!(character.ko_check(&mut roller).outcome.is_success());
+        assert!(character
+            .ko_check(0, &mut roller)
+            .unwrap()
+            .outcome
+            .is_success());
 
         // Mortal 2 (Stun -5): BODY 5 + die 4 = 9 -> stays down this round...
         character.current_damage = 22;
         let mut roller = crate::dice::SequenceRoller::new(vec![4]);
-        assert!(!character.ko_check(&mut roller).outcome.is_success());
+        assert!(!character
+            .ko_check(0, &mut roller)
+            .unwrap()
+            .outcome
+            .is_success());
         // ...but may repeat every round and recovers on the first success
         let mut roller = crate::dice::SequenceRoller::new(vec![5]);
-        assert!(character.ko_check(&mut roller).outcome.is_success());
+        assert!(character
+            .ko_check(0, &mut roller)
+            .unwrap()
+            .outcome
+            .is_success());
 
         // critical failure is reported for the GM to decide (out for longer)
         let mut roller = crate::dice::SequenceRoller::new(vec![1, 1]);
         assert_eq!(
-            character.ko_check(&mut roller).outcome,
+            character.ko_check(0, &mut roller).unwrap().outcome,
             crate::dice::Outcome::CriticalFailure
         );
+    }
+
+    #[test]
+    fn test_ko_check_with_luck() {
+        let mut character = unencumbered_shooter(); // BODY 10, LUCK 5
+        character.current_damage = 22; // Mortal 2: stun −5 -> BODY 5
+                                       // 5 + 2 luck + die 2 = 9 vs 10: still down
+        let mut roller = crate::dice::SequenceRoller::new(vec![2]);
+        let result = character.ko_check(2, &mut roller).unwrap();
+        assert_eq!(result.total, 9);
+        assert!(!result.outcome.is_success());
+        // next round: 5 + 3 luck + die 2 = 10: up again
+        let mut roller = crate::dice::SequenceRoller::new(vec![2]);
+        assert!(character
+            .ko_check(3, &mut roller)
+            .unwrap()
+            .outcome
+            .is_success());
+        assert_eq!(character.current_luck, 0);
+        // overspending errors without rolling
+        let mut roller = crate::dice::SequenceRoller::new(vec![]);
+        assert!(character.ko_check(1, &mut roller).is_err());
+    }
+
+    #[test]
+    fn test_complication_check_with_luck() {
+        let mut character = unencumbered_shooter(); // BODY 10, LUCK 5
+        character.current_damage = 4;
+        // a healer means no roll and no luck spent
+        let mut roller = crate::dice::SequenceRoller::new(vec![]);
+        assert_eq!(character.complication_check(true, 3, &mut roller), Ok(None));
+        assert_eq!(character.current_luck, 5);
+        // BODY 10 + 3 luck + die 1 = 14 vs 14: luck also prevents the fumble
+        let mut roller = crate::dice::SequenceRoller::new(vec![1]);
+        let result = character
+            .complication_check(false, 3, &mut roller)
+            .unwrap()
+            .unwrap();
+        assert!(result.outcome.is_success());
+        assert_eq!(character.current_luck, 2);
     }
 
     #[test]
@@ -1764,14 +1857,17 @@ mod tests {
 
     #[test]
     fn test_fire_damage_never_cripples() {
-        let mut character = unencumbered_shooter(); // BTM 4
-        let mut roller = crate::dice::SequenceRoller::new(vec![]);
-        // 20 fire damage, no armor: 20 - 4 BTM = 16 zone damage -> would
-        // cripple/kill for any other type, but fire ignores the 8+ rule
-        let outcome = character.hit(20, HitZone::Chest, DamageType::Fire, false, &mut roller);
-        assert_eq!(character.damage_notes, "");
-        assert!(outcome.real_damage >= 16);
-        assert_ne!(character.current_damage, 100);
+        // fire damage, no armor: damage − 4 BTM in the chest would kill
+        // for any other damage type, but fire ignores the 8+ rule
+        for (damage, expected) in [(20, 16), (40, 36)] {
+            let mut character = unencumbered_shooter(); // BTM 4
+            let mut roller = crate::dice::SequenceRoller::new(vec![]);
+            let outcome =
+                character.hit(damage, HitZone::Chest, DamageType::Fire, false, &mut roller);
+            assert_eq!(character.damage_notes, "");
+            assert_eq!(outcome.real_damage, expected);
+            assert_eq!(character.current_damage, expected);
+        }
     }
 
     #[test]
@@ -1787,61 +1883,36 @@ mod tests {
         assert_eq!(character.current_bruise, 4);
     }
 
+    /// Asserts the protection an armor piece has left on two zones.
+    /// `None` means the armor does not cover that zone at all, `Some(0)` means
+    /// it covers the zone but is worn through. The two differ: uncovered zones
+    /// don't count toward layering encumbrance.
     fn assert_armor_protection(
         character: &Character,
         test_context: &str,
         armor_name: &str,
         hit_zone: HitZone,
-        expected_remaining_protection: i32,
+        expected_in_hit_zone: Option<i32>,
         unhit_zone: HitZone,
-        expected_original_protection_in_unhit_zone: i32,
+        expected_in_unhit_zone: Option<i32>,
     ) {
         let armor_list = character.inventory.get_all_armor();
         let armor = armor_list
             .iter()
-            .find(|armor_piece| armor_piece.item.name.eq(&armor_name))
-            .unwrap();
-        assert_armor_on_hit_zone(
-            test_context,
-            armor_name,
-            hit_zone,
-            expected_remaining_protection,
-            armor,
-        );
-        assert_armor_on_hit_zone(
-            test_context,
-            armor_name,
-            unhit_zone,
-            expected_original_protection_in_unhit_zone,
-            armor,
-        );
-    }
-
-    fn assert_armor_on_hit_zone(
-        test_context: &str,
-        armor_name: &str,
-        hit_zone: HitZone,
-        expected_remaining_protection: i32,
-        armor: &Armor,
-    ) {
-        let current_protection = armor.protection_current.get(&hit_zone);
-        if expected_remaining_protection == 0 {
-            assert!(
-                current_protection.is_none() || current_protection.unwrap() == &0,
-                "{}: Expected no protection, but some was found on {} {}",
+            .find(|armor_piece| armor_piece.item.name == armor_name)
+            .unwrap_or_else(|| panic!("{}: no armor named {}", test_context, armor_name));
+        for (zone, expected) in [
+            (hit_zone, expected_in_hit_zone),
+            (unhit_zone, expected_in_unhit_zone),
+        ] {
+            assert_eq!(
+                armor.protection_current.get(&zone).copied(),
+                expected,
+                "{}: protection of {} on {}",
                 test_context,
                 armor_name,
-                hit_zone
+                zone
             );
-        } else {
-            assert!(
-                current_protection.is_some()
-                    && current_protection.unwrap() == &expected_remaining_protection,
-                "{}: Expected some protection, but none was found on {} {}",
-                test_context,
-                armor_name,
-                hit_zone
-            )
         }
     }
 
@@ -1851,15 +1922,17 @@ mod tests {
             "Name".to_string(),
             "Role".to_string(),
             25,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
+            ConstructorAttributes {
+                att: 10,
+                mov: 10,
+                coo: 10,
+                emp: 10,
+                luck: 10,
+                int: 10,
+                body: 10,
+                refl: 10,
+                tec: 10,
+            },
         );
 
         let inner_armor = leather_boots();
@@ -1916,9 +1989,7 @@ mod tests {
     #[test]
     fn test_character_serialization() {
         let character = populated_character();
-        let serialized_character_option = toml::to_string(&character);
-        let serialized_character = serialized_character_option.unwrap();
-        print!("serialized_character: {:?}", serialized_character);
+        let serialized_character = toml::to_string(&character).unwrap();
         let deserialized_character: Character = toml::from_str(&serialized_character).unwrap();
         assert_eq!(
             character, deserialized_character,
@@ -1927,20 +1998,83 @@ mod tests {
         );
     }
 
+    /// A character in the middle of play: every field set to a non-default
+    /// value, every item type in the inventory, and advantages with every
+    /// kind of modifier target. This is what a save file has to survive.
+    #[test]
+    fn test_full_character_save_round_trip() {
+        use crate::advantages::{Advantage, AdvantageKind, ModifierTarget};
+        use crate::weapons::Weapon;
+
+        let mut character = populated_character();
+        character.current_damage = 6;
+        character.current_bruise = 3;
+        character.pending_roll_malus = 2;
+        character.healing_progress = 1;
+        character.current_luck = 4;
+        character.damage_notes = "Linker Arm geschient".to_string();
+        character
+            .attributes
+            .insert(Attribute::Luck, AttributeValue::new(10, 8));
+        character
+            .skills
+            .push(Skill::new("Pistole".to_string(), Attribute::Reflexes, 4, 1));
+        character
+            .skills
+            .push(Skill::new("Erste Hilfe".to_string(), Attribute::Tech, 2, 2));
+        character.advantages.push(
+            Advantage::new(
+                "Gute Ohren".to_string(),
+                AdvantageKind::Advantage,
+                2,
+                "Lausch-Bonus".to_string(),
+            )
+            .with_level(2)
+            .with_modifier(ModifierTarget::Tag("hören".to_string()), 2),
+        );
+        character.advantages.push(
+            Advantage::new(
+                "Erweitertes Sichtfeld".to_string(),
+                AdvantageKind::Disadvantage,
+                1,
+                "210° Sicht, -2 ATTR".to_string(),
+            )
+            .with_modifier(ModifierTarget::Attribute(Attribute::Attractiveness), -2)
+            .with_modifier(ModifierTarget::Skill("Pistole".to_string()), 1),
+        );
+        for weapon in Weapon::catalog() {
+            character.inventory.push(Box::new(weapon));
+        }
+        character.inventory.push(Box::new(Item::new(
+            None,
+            "Munition 9mm".to_string(),
+            250,
+            12,
+            1,
+            String::new(),
+        )));
+
+        let saved = toml::to_string(&character).unwrap();
+        let loaded: Character = toml::from_str(&saved).unwrap();
+        assert_eq!(character, loaded);
+    }
+
     fn unencumbered_shooter() -> Character {
         let mut character = Character::new(
             "Shooter".to_string(),
             "Solo".to_string(),
             25,
-            5,
-            6,
-            5,
-            5,
-            5,
-            5,
-            10,
-            8,
-            5,
+            ConstructorAttributes {
+                att: 5,
+                mov: 6,
+                coo: 5,
+                emp: 5,
+                luck: 5,
+                int: 5,
+                body: 10,
+                refl: 8,
+                tec: 5,
+            },
         );
         character
             .skills
@@ -1979,6 +2113,19 @@ mod tests {
     }
 
     #[test]
+    fn test_committed_luck_is_spent_on_auto_success() {
+        let mut character = unencumbered_shooter(); // REF 8, Pistole 4, LUCK 5
+                                                    // 8 + 4 + 3 luck = 15: auto-success vs Normal, no die rolled,
+                                                    // but the committed luck is gone anyway
+        let mut roller = crate::dice::SequenceRoller::new(vec![]);
+        let result = character
+            .check_skill("Pistole", 3, Difficulty::Normal, &mut roller)
+            .unwrap();
+        assert_eq!(result.outcome, crate::dice::Outcome::AutoSuccess);
+        assert_eq!(character.current_luck, 2);
+    }
+
+    #[test]
     fn test_check_skill_spends_committed_luck() {
         let mut character = unencumbered_shooter();
         assert_eq!(character.current_luck, 5);
@@ -2004,9 +2151,9 @@ mod tests {
     }
 
     #[test]
-    fn test_start_session_regenerates_half_current_base_luck() {
+    fn test_start_session_regenerates_half_permanent_luck() {
         let mut character = unencumbered_shooter();
-        // current base LUCK 9 to mirror the example from the table rules
+        // permanent LUCK 9 to mirror the example from the table rules
         character
             .attributes
             .insert(Attribute::Luck, AttributeValue::new(9, 9));
@@ -2015,16 +2162,16 @@ mod tests {
         // 1 + ceil(9/2) = 6
         assert_eq!(character.current_luck, 6);
 
-        // regeneration is capped at the current base
+        // regeneration is capped at the permanent LUCK
         character.current_luck = 8;
         character.start_session();
         assert_eq!(character.current_luck, 9);
     }
 
     #[test]
-    fn test_sacrifice_luck_lowers_current_base_and_regen() {
+    fn test_sacrifice_luck_lowers_permanent_luck_and_regen() {
         let mut character = unencumbered_shooter();
-        // starting base 9, still at full current base and pool
+        // original 9, still at full permanent LUCK and pool
         character
             .attributes
             .insert(Attribute::Luck, AttributeValue::new(9, 9));
@@ -2032,12 +2179,12 @@ mod tests {
 
         character.sacrifice_luck(4).unwrap();
         let luck = character.attributes.get(&Attribute::Luck).unwrap();
-        // starting base untouched, current base lowered, pool clamped
-        assert_eq!(luck.base, 9);
-        assert_eq!(luck.actual, 5);
+        // original untouched, permanent lowered, pool clamped
+        assert_eq!(luck.original, 9);
+        assert_eq!(luck.permanent, 5);
         assert_eq!(character.current_luck, 5);
 
-        // regen now runs off the current base: 0 -> ceil(5/2) = 3, capped at 5
+        // regen now runs off the permanent LUCK: 0 -> ceil(5/2) = 3, capped at 5
         character.current_luck = 0;
         character.start_session();
         assert_eq!(character.current_luck, 3);
@@ -2052,7 +2199,7 @@ mod tests {
         let error = character.sacrifice_luck(6).unwrap_err();
         assert_eq!(
             error,
-            "Character 'Shooter' has only 5 base luck, tried to sacrifice 6"
+            "Character 'Shooter' has only 5 permanent luck, tried to sacrifice 6"
         );
     }
 
@@ -2172,5 +2319,96 @@ mod tests {
             (basic_ref - 8).max(0)
         );
         assert_eq!(character.effective_attribute(Attribute::Move), 2);
+    }
+
+    #[test]
+    fn test_encumbrance_counts_item_amounts() {
+        let mut character = unencumbered_shooter(); // BODY 10 -> 100 kg
+                                                    // 4 000 bullets at 12 g = 48 kg: still below half the capacity
+        character.inventory.push(Box::new(Item::new(
+            None,
+            "Munition 9mm".to_string(),
+            4_000,
+            12,
+            1,
+            String::new(),
+        )));
+        assert_eq!(character.encumberance(), 0);
+        // 200 more = 50.4 kg: over half -> malus 1
+        character.inventory.push(Box::new(Item::new(
+            None,
+            "Munition 9mm".to_string(),
+            200,
+            12,
+            1,
+            String::new(),
+        )));
+        assert_eq!(character.encumberance(), 1);
+    }
+
+    #[test]
+    fn test_encumbrance_with_vehicle_scale_load() {
+        let mut character = unencumbered_shooter();
+        character.inventory.push(Box::new(Item::new(
+            None,
+            "Munition 9mm".to_string(),
+            1_000_000_000,
+            12,
+            1,
+            String::new(),
+        )));
+        assert_eq!(character.encumberance(), 8);
+    }
+
+    #[test]
+    fn test_btm_uses_permanent_body() {
+        use crate::advantages::{Advantage, AdvantageKind, ModifierTarget};
+        let mut character = unencumbered_shooter(); // BODY 10: BTM 4
+        assert_eq!(character.btm(), 4);
+        character.advantages.push(
+            Advantage::new(
+                "Testvorteil".to_string(),
+                AdvantageKind::Advantage,
+                5,
+                String::new(),
+            )
+            .with_modifier(ModifierTarget::Attribute(Attribute::Body), 1),
+        );
+        assert_eq!(character.btm(), 5);
+        // wounds don't lower it: Mortal 0 thirds the effective BODY only
+        character.current_damage = 13;
+        assert_eq!(character.btm(), 5);
+    }
+
+    #[test]
+    fn test_carry_capacity_uses_effective_body() {
+        let mut character = unencumbered_shooter(); // BODY 10
+        assert_eq!(character.carry_capacity(), 100_000);
+        // Critical leaves BODY alone
+        character.current_damage = 10;
+        assert_eq!(character.carry_capacity(), 100_000);
+        // Mortal 0 thirds it: (10 + 2) / 3 = 4
+        character.current_damage = 13;
+        assert_eq!(character.carry_capacity(), 40_000);
+        assert_eq!(character.deadlift(), 160_000);
+    }
+
+    #[test]
+    fn test_encumbrance_with_body_zero() {
+        let mut character = unencumbered_shooter();
+        character
+            .attributes
+            .insert(Attribute::Body, AttributeValue::new(10, 0));
+        assert_eq!(character.carry_capacity(), 0);
+        assert_eq!(character.encumberance(), 0);
+        character.inventory.push(Box::new(Item::new(
+            None,
+            "Messer".to_string(),
+            1,
+            200,
+            1,
+            String::new(),
+        )));
+        assert_eq!(character.encumberance(), 8);
     }
 }

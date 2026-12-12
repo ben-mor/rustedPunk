@@ -87,6 +87,7 @@ Massive Objekte (wie Hügel, etc.) stoppen den Schall völlig. SL Entscheidung.
 Um einen Schuss zu hören muss man wissen wie laut er war: Wurf gegen Hören, Schwierigkeit 15. Da keiner Lust hat das für jede Waffe und jedes Projektil zu recherchieren, gilt folgende Formel bis es jemand recherchiert:
 ===Formel===
 Bonus: Mittlerer Schaden der Waffe * 3
+ basis: ((floor(Number of sides of the Dice / 2) * Number of dices for that weapon) + damagebonus of the weapon) * 3
 
 Modifikationen:
 
@@ -100,19 +101,20 @@ Um also eine AK (5D6 Schaden) in einer Entfernung von 200 Meterrn zu hören:
 
 Aus 1200 Metern
 
-(5*(6/2)) * 3 = 45 (-2*12) = 21 Bonus
+(5*(6/2)) * 3 = 45 (-2*24) = -3 Bonus (d.H. 3 Punkte Malus)
 
 Eine kleine 9mm (2d6+2) in einer Entfernung von 200 Meterrn zu hören:
 
-(2*(6/2)+2) * 3 = 24 (-2*4) = 16 Bonus
+(2*(6/2)+2) * 3 = 24 (-2*4) = 16
 
 Aus 1200 Metern
 
-(5*(6/2)) * 3 = 24 (-2*12) = 0 Bonus
+(2*(6/2)+2) * 3 = 24 (-2*24) = -24 Bonus (d.H. 24 Punkte Malus)
+
 ===Schalldämpfer===
 Ein Standard-Schalldämpfer senkt die initiale Lautstärke um 1/2.
-
-Also: AK kommt auf 23, 9mm auf: 12.
+ floor(basis / 2)
+Also: AK kommt auf 22, 9mm auf: 12.
 ===Richtung===
 um die Richtung des Schusses bestimmen zu können muss der Wurf um mindestens 10 gelungen sein.
 

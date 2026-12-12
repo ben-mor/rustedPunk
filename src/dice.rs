@@ -82,9 +82,12 @@ impl DiceExpr {
         (0..self.count).map(|_| roller.die(self.sides)).sum::<i32>() + self.bonus
     }
 
-    /// The table's "average damage" as used by the shot-noise formula:
-    /// `count * (sides / 2) + bonus` with integer halving
-    /// (AK 5d6 → 15, Grach 2d6+2 → 8, matching the wiki examples).
+    /// The table's "mittlerer Schaden" (average damage), used by the
+    /// shot-noise formula. House rule, not the statistical mean: every die
+    /// counts as half its sides, rounded down, then the bonus is added.
+    /// The wiki writes it the same way: AK `(5*(6/2))` = 15, 9mm
+    /// `(2*(6/2)+2)` = 8. So a d6 counts 3 (mean 3.5), a d10 counts 5
+    /// (mean 5.5), a d3 counts 1 (mean 2).
     pub fn average(&self) -> i32 {
         self.count * (self.sides / 2) + self.bonus
     }
@@ -215,12 +218,12 @@ pub fn skill_check(
     roller: &mut dyn DieRoller,
 ) -> CheckResult {
     let target = difficulty.target();
-    let base = attribute + skill + luck;
+    let without_die = attribute + skill + luck;
 
-    if base >= target {
+    if without_die >= target {
         return CheckResult {
             outcome: Outcome::AutoSuccess,
-            total: base,
+            total: without_die,
             target,
             die_rolls: Vec::new(),
             fumble_confirmation: None,
@@ -463,6 +466,9 @@ mod tests {
         // AK 5d6 -> 15, 9mm 2d6+2 -> 8 (noise formula examples)
         assert_eq!("5d6".parse::<DiceExpr>().unwrap().average(), 15);
         assert_eq!("2d6+2".parse::<DiceExpr>().unwrap().average(), 8);
+        // half the sides per die, rounded down: not the statistical mean
+        assert_eq!("1d10".parse::<DiceExpr>().unwrap().average(), 5);
+        assert_eq!("1d3".parse::<DiceExpr>().unwrap().average(), 1);
     }
 
     #[test]
