@@ -516,10 +516,7 @@ mod tests {
             // three years -> at least three events (subtables add more)
             let events = roll_life_events(variant, 18, &mut roller);
             assert!(events.len() >= 3);
-            assert_eq!(
-                events.iter().filter(|event| event.age == 16).count() >= 1,
-                true
-            );
+            assert!(events.iter().any(|event| event.age == 16));
         }
     }
 

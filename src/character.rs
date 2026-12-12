@@ -986,7 +986,6 @@ mod tests {
     use super::*;
     use crate::armor::tests::*;
     use crate::inventory::Item;
-    use toml;
 
     fn populated_character() -> Character {
         let mut character = Character::new(

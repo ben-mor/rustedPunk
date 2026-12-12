@@ -1,6 +1,6 @@
 use rusted_punk::{
-    generate_nsc, Armor, Attribute, Character, ConstructorAttributes, DamageType, Difficulty,
-    HitZone, Item, LifepathVariant, List, RandomRoller, Skill,
+    generate_nsc, Armor, ArmorStats, Attribute, Character, ConstructorAttributes, DamageType,
+    Difficulty, HitZone, Item, LifepathVariant, List, RandomRoller, Skill,
 };
 
 fn main() {
@@ -80,15 +80,20 @@ fn dice_test() {
 
 fn armor_test() {
     let mut leather = Armor::new(
-        "Leather Armor".to_string(),
-        2,
-        1000,
-        100,
-        "A simple leather armor".to_string(),
-        4,
-        vec![HitZone::Chest],
-        false,
-        0,
+        Item::new(
+            None,
+            "Leather Armor".to_string(),
+            2,
+            1000,
+            100,
+            "A simple leather armor".to_string(),
+        ),
+        ArmorStats {
+            protection_max: 4,
+            zones: vec![HitZone::Chest],
+            is_hard: false,
+            encumberance: 0,
+        },
     );
     leather.hit(1, HitZone::Chest, DamageType::ArmorPiercing);
     leather.print();
@@ -98,21 +103,26 @@ fn armor_test() {
     leather.print();
 
     let mut flak_vest = Armor::new(
-        "Flak Vest".to_string(),
-        2,
-        1000,
-        100,
-        "A simple leather armor".to_string(),
-        20,
-        vec![
-            HitZone::Chest,
-            HitZone::LeftArm,
-            HitZone::RightArm,
-            HitZone::Vitals,
-            HitZone::Stomach,
-        ],
-        true,
-        1,
+        Item::new(
+            None,
+            "Flak Vest".to_string(),
+            2,
+            1000,
+            100,
+            "A simple leather armor".to_string(),
+        ),
+        ArmorStats {
+            protection_max: 20,
+            zones: vec![
+                HitZone::Chest,
+                HitZone::LeftArm,
+                HitZone::RightArm,
+                HitZone::Vitals,
+                HitZone::Stomach,
+            ],
+            is_hard: true,
+            encumberance: 1,
+        },
     );
     println!(
         "ArmorPiercing {:?}",
@@ -153,15 +163,20 @@ fn character_test() {
         "Alright you primitive Screwheads, listen up, this is my BROOMSTICK".to_string(),
     )));
     cool_guy.inventory.push(Box::new(Armor::new(
-        "Leather Armor".to_string(),
-        2,
-        1000,
-        100,
-        "A simple leather armor".to_string(),
-        4,
-        vec![HitZone::Chest],
-        false,
-        0,
+        Item::new(
+            None,
+            "Leather Armor".to_string(),
+            2,
+            1000,
+            100,
+            "A simple leather armor".to_string(),
+        ),
+        ArmorStats {
+            protection_max: 4,
+            zones: vec![HitZone::Chest],
+            is_hard: false,
+            encumberance: 0,
+        },
     )));
     cool_guy.print();
     let mut roller = RandomRoller;

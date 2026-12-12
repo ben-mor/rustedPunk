@@ -12,7 +12,7 @@ pub use self::advantages::{
     advantage_catalog, validate_budget, Advantage, AdvantageKind, Modifier, ModifierTarget,
     TAG_BRUISE_SCALE, TAG_HEALING_RATE, TAG_INITIATIVE,
 };
-pub use self::armor::{Armor, HitZone};
+pub use self::armor::{Armor, ArmorStats, HitZone};
 pub use self::character::{
     Attribute, AttributeValue, Character, ConstructorAttributes, HitOutcome, List, Skill,
 };
