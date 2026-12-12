@@ -20,16 +20,16 @@ pub fn validate_attributes(character: &Character) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
     let mut total = 0;
     for (attribute, value) in character.attributes.iter() {
-        total += value.base;
-        if !(2..=9).contains(&value.base) {
+        total += value.original;
+        if !(2..=9).contains(&value.original) {
             errors.push(format!(
                 "{}: base value {} outside 2..=9 (10 is not allowed at creation)",
-                attribute, value.base
+                attribute, value.original
             ));
         }
     }
     for required in [Attribute::Intelligence, Attribute::Reflexes] {
-        if character.attributes.get(&required).unwrap().base < 5 {
+        if character.attributes.get(&required).unwrap().original < 5 {
             errors.push(format!("{} must be at least 5", required));
         }
     }
@@ -71,8 +71,12 @@ pub fn skill_point_pool(character: &Character) -> i32 {
         .attributes
         .get(&Attribute::Intelligence)
         .unwrap()
-        .base
-        + character.attributes.get(&Attribute::Reflexes).unwrap().base
+        .original
+        + character
+            .attributes
+            .get(&Attribute::Reflexes)
+            .unwrap()
+            .original
         + 40
         + age_points(character.age)
 }

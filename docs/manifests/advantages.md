@@ -24,8 +24,8 @@ none and the GM plays them out.
 
 - **Budget:** up to 30 CP in total, or exactly one trait above 30 plus at most 5
   CP of others. 1 CP = 1 skill point at creation.
-- **Applied automatically:** attribute modifiers inside `effective_attribute()`
-  (before wound penalties); skill modifiers inside `check_skill()` and
+- **Applied automatically:** attribute modifiers inside `permanent_attribute()`,
+  so also in `effective_attribute()` (before wound penalties); skill modifiers inside `check_skill()` and
   `check_ranged_attack()`.
 - **Engine tags:**
   - `initiative`: added to initiative (Kampfreflexe).
@@ -34,7 +34,7 @@ none and the GM plays them out.
     crippling chance (Schnelle/Langsame Heilung).
   - `reich`: read by chargen, doubles the starting-money factor per level.
 - **Situational tags** (`hören`, `musik`, …) are not applied; callers ask
-  `Character::modifier_for_tag`.
+  `Character::modifier_for_tag`. No check takes a situation yet (#40).
 
 ## Design notes
 

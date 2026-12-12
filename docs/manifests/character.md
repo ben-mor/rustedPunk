@@ -17,9 +17,9 @@ component; most rules land here.
 | `Character` | name, role, age, `current_damage`, `current_bruise`, `pending_roll_malus`, `healing_progress` (quarter-days), `current_luck`, `damage_notes`, `worn_armor: Vec<Uuid>` (index 0 = innermost), `skills`, `advantages`, `attributes`, `inventory`. |
 | `Attribute` | `Attractiveness, Move, Coolness, Empathy, Luck, Intelligence, Body, Reflexes, Tech`. `FromStr` is case-insensitive. |
 | `Attributes` | Newtype over `BTreeMap<Attribute, AttributeValue>`, derefs to the map. |
-| `AttributeValue { base, actual }` | `base` = value at creation, never changes. `actual` = sheet value incl. semi-permanent changes (cyberware, training, old injuries). |
+| `AttributeValue { original, permanent }` | Stored levels *(Q36)*. `original` = born or built that way, set at creation, never changes. `permanent` = sheet value: original plus lifepath, critical wounds, cyberware, permanent trauma, training. `new(original, permanent)`. |
 | `ConstructorAttributes` | Nine named `i32` fields (`att`, `mov`, `coo`, `emp`, `luck`, `int`, `body`, `refl`, `tec`). Input to `Character::new` only. |
-| `Skill { name, base, level, level_up_modifier }` | `base` is the governing `Attribute`. |
+| `Skill { name, attribute, level, level_up_modifier }` | `attribute` is the governing `Attribute` (Pistole → REF). |
 | `List(Vec<Skill>)` | Display wrapper for skill lists. Not used by `Character`. |
 | `HitOutcome` | `real_damage`, `bruise_added`, `converted_bruise_damage`, `ko_check_required`, `through_and_through`. |
 
@@ -27,7 +27,8 @@ component; most rules land here.
 
 | Method | Result |
 |---|---|
-| `effective_attribute(attr)` | Value for rolls. Order: sheet + advantage modifiers → wound penalty → encumbrance → clamp at 0. |
+| `permanent_attribute(attr)` | Permanent level *(Q36)*: `permanent` + dis-/advantage modifiers. Never wound-reduced. KO, complication, DAM. |
+| `effective_attribute(attr)` | Effective level *(Q36)*, the value for rolls: permanent level → wound penalty → encumbrance → clamp at 0. |
 | `btm()` | Damage reduction by BODY: ≤2→0, 3–4→1, 5–7→2, 8–9→3, 10→4, 11+→5. |
 | `dam()` | Hand-to-hand damage bonus from BODY (see [melee](melee.md)). Not the same as BTM. |
 | `wound_state()` | From `current_damage` (see [health](health.md)). |
@@ -41,7 +42,7 @@ component; most rules land here.
 
 | Method | What it does |
 |---|---|
-| `check_skill(name, luck, difficulty, roller)` | REF-or-other base attribute + skill + skill modifiers. `Err` if the skill is missing. |
+| `check_skill(name, luck, difficulty, roller)` | Effective governing attribute + skill + skill modifiers. `Err` if the skill is missing. |
 | `check_attribute(attr, luck, difficulty, roller)` | Untrained roll. |
 | `check_melee`, `check_dodge`, `check_martial_arts`, `martial_arts_damage` | See [melee](melee.md). |
 | `check_ranged_attack(weapon, skill, …)`, `weapon_damage(weapon, roller)` | See [weapons](weapons.md). |
@@ -51,7 +52,6 @@ component; most rules land here.
 | `ko_check(luck, roller)` | After real damage. |
 | `crippling_check(medical_care, roller)` | Once per critical-or-worse injury, after the fight. |
 | `rest_day(healer_present)`, `complication_check(healer_present, luck, roller)` | Healing. |
-| `permanent_body()` | Sheet BODY + advantage modifiers, never wound-reduced. For KO and complication. |
 | `wear_armor(uuid, underneath)` | Layer armor. Panics on unknown uuid or armor not worn. |
 | `spend_luck`, `start_session`, `sacrifice_luck` | Luck pool. |
 
@@ -65,11 +65,17 @@ committed luck (same deduction), but don't go through `roll_check`: the pending
 malus hinders active decisions, not the body's reaction, so it never applies to
 them *(Q35)*.
 
-**Luck has three levels.** Starting base (`AttributeValue.base`, never
-changes). Current base (`AttributeValue.actual`, reducible by `sacrifice_luck`
+**Attribute levels** *(Q36)*: **original** (born or built that way), **permanent**
+(gained or lost through life, plus permanent dis-/advantages), **effective**
+(right now: wounds, encumbrance, drugs). Modifiers that apply to one roll only
+(situational tags, the pending bruise malus, weapon accuracy) have no stored
+level; situational tags are not applied yet (#40).
+
+**Luck has three levels.** Original LUCK (`AttributeValue.original`, never
+changes). Permanent LUCK (`AttributeValue.permanent`, reducible by `sacrifice_luck`
 for "the world turns in your favor" events). Current pool (`current_luck`,
-persists across sessions). `start_session()` regenerates ceil(current base / 2),
-capped at current base. Example: base 9, 1 left → +5 → 6.
+persists across sessions). `start_session()` regenerates ceil(permanent / 2),
+capped at permanent. Example: permanent 9, 1 left → +5 → 6.
 
 **Hit processing** (`hit`):
 1. Armor layers outside-in. Damage absorbed by **soft** armor becomes Prellschaden
@@ -92,12 +98,9 @@ capped at current base. Example: base 9, 1 left → +5 → 6.
 - Head hits double damage afterwards.
 - Real damage sets `ko_check_required`.
 
-**KO check** *(Q21, Q35)*: `permanent_body()` − the wound state's stun malus,
+**KO check** *(Q21, Q35)*: permanent BODY − the wound state's stun malus,
 against 10. Reason: adrenaline keeps a fighter at their personal maximum; the
-wound penalty must not feed back into "do you go down". `permanent_body()` is
-`AttributeValue.actual` (the creation value plus permanent changes such as
-cyberware or lifepath events) plus advantage modifiers; current damage never
-reduces it. Naming of `base`/`actual` is Q36. Failure = out of the fight, may
+wound penalty must not feed back into "do you go down". Failure = out of the fight, may
 retry each round. Critical failure = GM decides.
 
 **Crippling roll** *(Q22)*: per-mille roll. 5 % without medical care, 0.5 % with;
@@ -107,7 +110,7 @@ Schnelle Heilung 1 % / 0.1 %. "Crippled" has no mechanical meaning; the GM decid
 (progress counted in quarter-days). Schnelle Heilung doubles, Langsame Heilung
 halves *(Q37: no healing roll; the wiki text was corrected)*. Healing drugs
 ("Heildrogen wirken normal") are not modeled yet. `complication_check` *(Q35)*: one roll per day the morning after, for
-all current damage: `permanent_body()` vs 10 + current damage, no wound
+all current damage: permanent BODY vs 10 + current damage, no wound
 reduction and no stun malus (it measures how the body handles hardship). Worse
 wounds only raise the target. `Ok(None)` with a healer.
 

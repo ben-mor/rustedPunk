@@ -47,10 +47,11 @@ calls `rand` directly.
 
 ## Effective values are computed, never cached
 
-`AttributeValue { base, actual }` is stored. Anything temporary (wounds,
-encumbrance, advantage modifiers) is computed on demand by
-`Character::effective_attribute()`. Reason: several modifier sources, no sync
-problems.
+`AttributeValue { original, permanent }` is stored. Dis-/advantage modifiers
+are added on demand by `Character::permanent_attribute()`; anything temporary
+(wounds, encumbrance) by `Character::effective_attribute()`. Reason: several
+modifier sources, no sync problems. Naming of the levels: see
+[character](character.md) *(Q36)*.
 
 ## Tests
 

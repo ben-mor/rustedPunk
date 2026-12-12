@@ -218,12 +218,12 @@ pub fn skill_check(
     roller: &mut dyn DieRoller,
 ) -> CheckResult {
     let target = difficulty.target();
-    let base = attribute + skill + luck;
+    let without_die = attribute + skill + luck;
 
-    if base >= target {
+    if without_die >= target {
         return CheckResult {
             outcome: Outcome::AutoSuccess,
-            total: base,
+            total: without_die,
             target,
             die_rolls: Vec::new(),
             fumble_confirmation: None,

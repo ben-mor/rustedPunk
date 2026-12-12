@@ -41,7 +41,7 @@ Used through `Character::melee_level`, `check_melee`, `check_dodge`,
 - **Martial arts damage:** Punch 1d3, Kick 1d6, Throw 1d6, Choke 1d6, each + skill
   level; + DAM for everything except Choke. Minimum 0. Throw: stun check −2.
   Hold: +1 per round. Dodge: −2 on the attack.
-- **DAM** (RB5 table, from sheet BODY plus modifiers): ≤2 → −2, 3–4 → −1, 5–7 → 0,
+- **DAM** (RB5 table, from the permanent BODY): ≤2 → −2, 3–4 → −1, 5–7 → 0,
   8–9 → +1, 10 → +2, 11–12 → +4, 13–14 → +6, 15+ → +8. Different from BTM.
 
 ## Design notes

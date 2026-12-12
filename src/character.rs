@@ -32,7 +32,7 @@ pub struct Character {
     /// (see [`Character::rest_day`]).
     pub healing_progress: i32,
     /// Available luck points. A persistent pool: spending survives the session,
-    /// [`Character::start_session`] regenerates half the current base LUCK
+    /// [`Character::start_session`] regenerates half the permanent LUCK
     /// (rounded up). See [`Character::start_session`] for the three luck levels.
     pub current_luck: i32,
     pub damage_notes: String,
@@ -117,30 +117,36 @@ impl fmt::Display for Attributes {
     }
 }
 
-/// Represents a character attribute with base and current values.
+/// The stored levels of one attribute (Q36):
 ///
-/// - `base`: The attribute value at character creation (natural/starting value)
-/// - `actual`: The "current" value including semi-permanent modifications
-///   (cyberware, training, long-term injuries). This is what appears on the
-///   character sheet and persists between sessions.
+/// - `original`: what the character had naturally, born or built that way.
+///   Set at character creation, never changes.
+/// - `permanent`: `original` plus what the character gained or lost through
+///   their life: lifepath, critical wounds, cyberware, permanent trauma,
+///   training. This is what the character sheet shows.
 ///
-/// For momentary effects (drugs, encumbrance, combat boosts), use
-/// `Character::effective_attribute()` which calculates the actual roll value.
+/// Permanent dis-/advantages also belong to the permanent level, but are
+/// kept on the character and added by [`Character::permanent_attribute`].
+/// The value "right now" (wounds, encumbrance, drugs) is
+/// [`Character::effective_attribute`].
 #[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AttributeValue {
-    pub base: i32,
-    pub actual: i32,
+    pub original: i32,
+    pub permanent: i32,
 }
 
 impl AttributeValue {
-    pub fn new(actual: i32, base: i32) -> Self {
-        AttributeValue { base, actual }
+    pub fn new(original: i32, permanent: i32) -> Self {
+        AttributeValue {
+            original,
+            permanent,
+        }
     }
 }
 
 impl fmt::Display for AttributeValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.actual, self.base)
+        write!(f, "{}/{}", self.permanent, self.original)
     }
 }
 
@@ -181,7 +187,7 @@ pub struct ConstructorAttributes {
 }
 
 impl Character {
-    /// Creates a character. Every attribute starts with `base` and `actual`
+    /// Creates a character. Every attribute starts with `original` and `permanent`
     /// set to the given value; the luck pool starts full.
     pub fn new(name: String, role: String, age: i32, attributes: ConstructorAttributes) -> Self {
         let mut character = Character {
@@ -237,7 +243,7 @@ Character {{ \n\
     /// Body Type Modifier
     /// How much damage gets reduced when being hit, based on the body stat.
     pub fn btm(&self) -> i32 {
-        match self.attributes.get(&Attribute::Body).unwrap().actual {
+        match self.attributes.get(&Attribute::Body).unwrap().permanent {
             ..=2 => 0,
             3..=4 => 1,
             5..=7 => 2,
@@ -322,12 +328,9 @@ Character {{ \n\
     }
 
     /// The hand-to-hand damage modifier (DAM, "DAMAGE MOD" on the sheet),
-    /// based on the sheet BODY plus advantage modifiers.
+    /// based on the permanent BODY.
     pub fn dam(&self) -> i32 {
-        dam_for_body(
-            self.attributes.get(&Attribute::Body).unwrap().actual
-                + self.modifier_for_attribute(Attribute::Body),
-        )
+        dam_for_body(self.permanent_attribute(Attribute::Body))
     }
 
     fn skill_level(&self, name: &str) -> Option<i32> {
@@ -452,7 +455,8 @@ Character {{ \n\
                     self.name, skill_name
                 )
             })?;
-        let (attribute_value, skill_level) = (self.effective_attribute(skill.base), skill.level);
+        let (attribute_value, skill_level) =
+            (self.effective_attribute(skill.attribute), skill.level);
         let advantage_bonus = self.modifier_for_skill(skill_name);
         let weapon_bonus = weapon.weapon_accuracy + if weapon.scope { 1 } else { 0 };
         self.roll_check(
@@ -482,7 +486,7 @@ Character {{ \n\
     /// wound category's Stun malus (Light −0, Serious −1, Critical −2,
     /// Mortal 0 −3, one more per Mortal step).
     ///
-    /// Uses [`Character::permanent_body`], NOT the wound-reduced value:
+    /// Uses the permanent BODY ([`Character::permanent_attribute`]), NOT the wound-reduced value:
     /// adrenaline keeps a fighter at their personal maximum, and the wound
     /// penalty must not feed back into the question of going down. The stun
     /// malus above is the only wound effect (Q21).
@@ -500,7 +504,7 @@ Character {{ \n\
         luck: i32,
         roller: &mut dyn DieRoller,
     ) -> Result<CheckResult, String> {
-        let body = self.permanent_body() - self.wound_state().ko_malus();
+        let body = self.permanent_attribute(Attribute::Body) - self.wound_state().ko_malus();
         self.spend_luck(luck)?;
         Ok(skill_check(body, 0, luck, Difficulty::Custom(10), roller))
     }
@@ -528,7 +532,7 @@ Character {{ \n\
     ///
     /// One check per day, covering all current damage. Worse wounds make it
     /// harder through the target only: the check measures how well the body
-    /// handles hardship, so it uses [`Character::permanent_body`] with no wound
+    /// handles hardship, so it uses the permanent BODY ([`Character::permanent_attribute`]) with no wound
     /// reduction and no stun malus (Q35). The player may commit luck, deducted
     /// like in [`Character::check_skill`]. The pending Prellschaden malus was
     /// already cleared by the night's [`Character::rest_day`].
@@ -541,31 +545,29 @@ Character {{ \n\
         if healer_present {
             return Ok(None);
         }
-        let body = self.permanent_body();
+        let body = self.permanent_attribute(Attribute::Body);
         let difficulty = Difficulty::Custom(10 + self.current_damage);
         self.spend_luck(luck)?;
         Ok(Some(skill_check(body, 0, luck, difficulty, roller)))
     }
 
-    /// The character's personal maximum BODY: the sheet value (creation plus
-    /// permanent changes such as cyberware or lifepath events) plus advantage
-    /// modifiers. Current damage does not reduce it. Used by the KO and
-    /// complication checks.
-    pub fn permanent_body(&self) -> i32 {
-        self.attributes[&Attribute::Body].actual + self.modifier_for_attribute(Attribute::Body)
+    /// The permanent level of an attribute (Q36): the sheet value plus
+    /// dis-/advantage modifiers. Wounds, encumbrance and drugs do not change
+    /// it; those are in [`Character::effective_attribute`].
+    pub fn permanent_attribute(&self, attr: Attribute) -> i32 {
+        self.attributes[&attr].permanent + self.modifier_for_attribute(attr)
     }
 
-    /// Returns the effective attribute value for dice rolls, including all
-    /// temporary modifiers (advantages, wound penalties, encumbrance, etc.).
+    /// The effective level of an attribute (Q36): the value "right now",
+    /// used for dice rolls.
     ///
-    /// Order: advantage modifiers adjust the sheet value, wound penalties
-    /// modify that, encumbrance maluses are subtracted afterwards, the result
-    /// never drops below 0 (see Q19).
+    /// Order: wound penalties modify the [permanent](Character::permanent_attribute)
+    /// value, encumbrance maluses are subtracted afterwards, the result never
+    /// drops below 0 (see Q19).
     pub fn effective_attribute(&self, attr: Attribute) -> i32 {
-        let mut value = self.wound_state().modify_attribute(
-            attr,
-            self.attributes[&attr].actual + self.modifier_for_attribute(attr),
-        );
+        let mut value = self
+            .wound_state()
+            .modify_attribute(attr, self.permanent_attribute(attr));
 
         match attr {
             Attribute::Reflexes => {
@@ -598,7 +600,12 @@ Character {{ \n\
     /// Looks up the carry capacity of the character
     /// Returns grams.
     pub fn carry_capacity(&self) -> i32 {
-        self.attributes.get(&Attribute::Body).unwrap().actual.max(0) * 10000
+        self.attributes
+            .get(&Attribute::Body)
+            .unwrap()
+            .permanent
+            .max(0)
+            * 10000
     }
 
     /// Looks up the deadlift capacity of the character
@@ -822,23 +829,23 @@ Character {{ \n\
     /// Starts a new game session: regenerates luck points.
     ///
     /// Luck has three levels:
-    /// - starting base (`AttributeValue.base`): the chargen value, never changes
-    /// - current base (`AttributeValue.actual`): permanently reducible via
+    /// - `original` LUCK: the chargen value, never changes
+    /// - `permanent` LUCK: permanently reducible via
     ///   [`Character::sacrifice_luck`]; regeneration rate and cap come from here
-    /// - current pool (`Character.current_luck`): fluctuates with every roll
+    /// - the pool (`Character.current_luck`): fluctuates with every roll
     ///
-    /// Regenerates half the current base (rounded up), capped at the current
-    /// base. Example: current base 9, 8 already spent (1 left) → +5 → 6.
+    /// Regenerates half the permanent LUCK (rounded up), capped at the
+    /// permanent LUCK. Example: permanent 9, 8 already spent (1 left) → +5 → 6.
     pub fn start_session(&mut self) {
         let luck = self.attributes.get(&Attribute::Luck).unwrap();
-        let regenerated = (luck.actual + 1) / 2;
-        self.current_luck = (self.current_luck + regenerated).min(luck.actual);
+        let regenerated = (luck.permanent + 1) / 2;
+        self.current_luck = (self.current_luck + regenerated).min(luck.permanent);
     }
 
     /// Permanently sacrifices luck for an extreme "the world now turns in your
-    /// favor" event: lowers the current base LUCK (`actual`), which also lowers
-    /// the regeneration rate and cap. The starting base is untouched. The
-    /// current pool is clamped to the new base if it now exceeds it.
+    /// favor" event: lowers the permanent LUCK, which also lowers the
+    /// regeneration rate and cap. The original LUCK is untouched. The pool is
+    /// clamped to the new permanent LUCK if it now exceeds it.
     pub fn sacrifice_luck(&mut self, points: i32) -> Result<(), String> {
         if points < 0 {
             return Err(format!(
@@ -847,14 +854,14 @@ Character {{ \n\
             ));
         }
         let luck = self.attributes.get_mut(&Attribute::Luck).unwrap();
-        if points > luck.actual {
+        if points > luck.permanent {
             return Err(format!(
-                "Character '{}' has only {} base luck, tried to sacrifice {}",
-                self.name, luck.actual, points
+                "Character '{}' has only {} permanent luck, tried to sacrifice {}",
+                self.name, luck.permanent, points
             ));
         }
-        luck.actual -= points;
-        self.current_luck = self.current_luck.min(luck.actual);
+        luck.permanent -= points;
+        self.current_luck = self.current_luck.min(luck.permanent);
         Ok(())
     }
 
@@ -886,7 +893,8 @@ Character {{ \n\
                     self.name, skill_name
                 )
             })?;
-        let (attribute_value, skill_level) = (self.effective_attribute(skill.base), skill.level);
+        let (attribute_value, skill_level) =
+            (self.effective_attribute(skill.attribute), skill.level);
         let advantage_bonus = self.modifier_for_skill(skill_name);
         self.roll_check(
             attribute_value + advantage_bonus,
@@ -929,8 +937,8 @@ Character {{ \n\
     pub fn print_skills(&self) {
         println!("Skills:");
         for skill in &self.skills {
-            let attr = self.attributes.get(&skill.base).unwrap();
-            let total = skill.level + attr.actual;
+            let attr = self.attributes.get(&skill.attribute).unwrap();
+            let total = skill.level + attr.permanent;
             println!("\t {}: {}", skill.name, total);
         }
     }
@@ -939,7 +947,8 @@ Character {{ \n\
 #[derive(Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Skill {
     pub name: String,
-    pub base: Attribute,
+    /// The governing attribute (Pistole → REF).
+    pub attribute: Attribute,
     pub level: i32,
     pub level_up_modifier: i32,
 }
@@ -948,20 +957,20 @@ impl Skill {
     pub fn print(self) {
         println!(
             "Skillname {} {{
-            \tbase: {}
+            \tattribute: {}
             \tlevel: {}
             \tlevel up modifier: {}
         }}",
-            self.name, self.base, self.level, self.level_up_modifier
+            self.name, self.attribute, self.level, self.level_up_modifier
         )
     }
 
-    pub fn new(name: String, base: Attribute, level: i32, level_up_modifierer: i32) -> Self {
+    pub fn new(name: String, attribute: Attribute, level: i32, level_up_modifier: i32) -> Self {
         Skill {
             name,
-            base,
+            attribute,
             level,
-            level_up_modifier: level_up_modifierer,
+            level_up_modifier,
         }
     }
 }
@@ -970,8 +979,8 @@ impl fmt::Display for Skill {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "name: {}, level: {}, base: {}",
-            self.name, self.level, self.base
+            "name: {}, level: {}, attribute: {}",
+            self.name, self.level, self.attribute
         )
     }
 }
@@ -2010,7 +2019,7 @@ mod tests {
         character.damage_notes = "Linker Arm geschient".to_string();
         character
             .attributes
-            .insert(Attribute::Luck, AttributeValue::new(8, 10));
+            .insert(Attribute::Luck, AttributeValue::new(10, 8));
         character
             .skills
             .push(Skill::new("Pistole".to_string(), Attribute::Reflexes, 4, 1));
@@ -2146,9 +2155,9 @@ mod tests {
     }
 
     #[test]
-    fn test_start_session_regenerates_half_current_base_luck() {
+    fn test_start_session_regenerates_half_permanent_luck() {
         let mut character = unencumbered_shooter();
-        // current base LUCK 9 to mirror the example from the table rules
+        // permanent LUCK 9 to mirror the example from the table rules
         character
             .attributes
             .insert(Attribute::Luck, AttributeValue::new(9, 9));
@@ -2157,16 +2166,16 @@ mod tests {
         // 1 + ceil(9/2) = 6
         assert_eq!(character.current_luck, 6);
 
-        // regeneration is capped at the current base
+        // regeneration is capped at the permanent LUCK
         character.current_luck = 8;
         character.start_session();
         assert_eq!(character.current_luck, 9);
     }
 
     #[test]
-    fn test_sacrifice_luck_lowers_current_base_and_regen() {
+    fn test_sacrifice_luck_lowers_permanent_luck_and_regen() {
         let mut character = unencumbered_shooter();
-        // starting base 9, still at full current base and pool
+        // original 9, still at full permanent LUCK and pool
         character
             .attributes
             .insert(Attribute::Luck, AttributeValue::new(9, 9));
@@ -2174,12 +2183,12 @@ mod tests {
 
         character.sacrifice_luck(4).unwrap();
         let luck = character.attributes.get(&Attribute::Luck).unwrap();
-        // starting base untouched, current base lowered, pool clamped
-        assert_eq!(luck.base, 9);
-        assert_eq!(luck.actual, 5);
+        // original untouched, permanent lowered, pool clamped
+        assert_eq!(luck.original, 9);
+        assert_eq!(luck.permanent, 5);
         assert_eq!(character.current_luck, 5);
 
-        // regen now runs off the current base: 0 -> ceil(5/2) = 3, capped at 5
+        // regen now runs off the permanent LUCK: 0 -> ceil(5/2) = 3, capped at 5
         character.current_luck = 0;
         character.start_session();
         assert_eq!(character.current_luck, 3);
@@ -2194,7 +2203,7 @@ mod tests {
         let error = character.sacrifice_luck(6).unwrap_err();
         assert_eq!(
             error,
-            "Character 'Shooter' has only 5 base luck, tried to sacrifice 6"
+            "Character 'Shooter' has only 5 permanent luck, tried to sacrifice 6"
         );
     }
 
@@ -2360,7 +2369,7 @@ mod tests {
         let mut character = unencumbered_shooter();
         character
             .attributes
-            .insert(Attribute::Body, AttributeValue::new(0, 10));
+            .insert(Attribute::Body, AttributeValue::new(10, 0));
         assert_eq!(character.carry_capacity(), 0);
         assert_eq!(character.encumberance(), 0);
         character.inventory.push(Box::new(Item::new(

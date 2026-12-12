@@ -13,7 +13,7 @@ Character creation rules as validators, the lifepath tables, and random NSC gene
 | `validate_attributes(&Character)` | 60 points, each base 2..=9, INT and REF ≥ 5. Returns all errors. |
 | `ATTRIBUTE_POINTS` | 60. |
 | `age_points(age)` | Skill points from age. |
-| `skill_point_pool(&Character)` | INT + REF + 40 + age points (base values). |
+| `skill_point_pool(&Character)` | INT + REF + 40 + age points (original values). |
 | `skill_cost(level)` | `level × (level + 1) / 2`. |
 | `validate_skill_caps(&[Skill])` | One skill at 8, one at 7, two at 6; tradeable 1:2 downward. Above 8 is rejected. |
 | `validate_skill_budget(&Character)` | Skills + advantage CP against the pool. Returns points left. |

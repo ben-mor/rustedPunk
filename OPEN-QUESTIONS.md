@@ -8,24 +8,19 @@ and removed.
 instruction: report any contradictions between RB5 values and other sources —
 wiki, sheet, earlier rulings — instead of silently picking one.)
 
-## Q36: Naming of `AttributeValue.base` and `.actual`
+## Q36: BTM and carry capacity use which BODY?
 
-Today every attribute holds two numbers:
+The attribute levels are decided and in the code: `original`, `permanent`
+(sheet value; `permanent_attribute()` adds dis-/advantages), `effective`. DAM,
+KO and complication use the permanent BODY with dis-/advantages. Two rules
+don't:
 
-| Field | Meaning in the code | Your word |
-|---|---|---|
-| `base` | value at character creation, never changes | — |
-| `actual` | creation value plus permanent changes (cyberware, lifepath events, LUCK sacrificed) | "base" |
+- **BTM** uses the sheet value without dis-/advantage modifiers. Should a
+  BODY advantage also raise BTM?
+- **Carry capacity** (and with it encumbrance and deadlift) uses the sheet value
+  without dis-/advantages and without wounds. You said wounded characters can't
+  carry as much. Hausregeln: "Tragekapazität = BODY × 10 kg". Which BODY:
+  permanent or effective?
 
-Neither is reduced by current damage; that happens in `effective_attribute`.
-So when you say "base BODY", the code means `actual`. Easy to mix up in a later
-ruling or a webapp label.
-
-Proposal: rename to `starting` and `base`, so the code uses your words.
-The field names are part of the save format, but no saved characters exist yet
-(no load/save function), so now is the cheap moment. Rename, other names, or
-leave as is?
-
-Side note, no decision needed: the constructor is `AttributeValue::new(actual, base)`,
-the opposite order to the struct fields. Fixed with the rename.
-
+Today no advantage in the data modifies BODY, so the first point changes nothing
+in play yet.
