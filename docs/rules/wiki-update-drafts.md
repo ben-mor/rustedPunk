@@ -8,7 +8,7 @@
 > Datei bleibt als Vorlage für künftige Regel-Synchronisierungen.
 
 Fertige Wikitext-Schnipsel für desaster.fandom.com, damit das Wiki wieder mit
-den entschiedenen Regeln (PROJECT-STRUCTURE.md §3, Stand 2026-07-09)
+den entschiedenen Regeln (docs/manifests/, Stand 2026-07-09)
 übereinstimmt. Pro Abschnitt: Seite, was ersetzt wird, neuer Text.
 
 ---

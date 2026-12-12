@@ -99,7 +99,7 @@ pub enum Reliability {
     Unreliable,
 }
 
-/// A weapon, stats per CP2020 Reference Book 5 (see PROJECT-STRUCTURE §3).
+/// A weapon, stats per CP2020 Reference Book 5 (see docs/manifests/weapons.md).
 // Field order matters for TOML: the table-like `item` must serialize last.
 #[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub struct Weapon {
