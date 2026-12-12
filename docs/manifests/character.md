@@ -27,13 +27,13 @@ component; most rules land here.
 
 | Method | Result |
 |---|---|
-| `permanent_attribute(attr)` | Permanent level *(Q36)*: `permanent` + dis-/advantage modifiers. Never wound-reduced. KO, complication, DAM. |
+| `permanent_attribute(attr)` | Permanent level *(Q36)*: `permanent` + dis-/advantage modifiers. Never wound-reduced. KO, complication, DAM, BTM. |
 | `effective_attribute(attr)` | Effective level *(Q36)*, the value for rolls: permanent level → wound penalty → encumbrance → clamp at 0. |
-| `btm()` | Damage reduction by BODY: ≤2→0, 3–4→1, 5–7→2, 8–9→3, 10→4, 11+→5. |
-| `dam()` | Hand-to-hand damage bonus from BODY (see [melee](melee.md)). Not the same as BTM. |
+| `btm()` | Damage reduction by permanent BODY *(Q36)*, so dis-/advantages count, wounds don't: ≤2→0, 3–4→1, 5–7→2, 8–9→3, 10→4, 11+→5. |
+| `dam()` | Hand-to-hand damage bonus from permanent BODY (see [melee](melee.md)). Not the same as BTM. |
 | `wound_state()` | From `current_damage` (see [health](health.md)). |
 | `encumberance()` | 0/−1/−2/−4/−6/−8 by carried weight ÷ capacity. |
-| `carry_capacity()`, `deadlift()` | BODY × 10 000 g, and 4× that. |
+| `carry_capacity()`, `deadlift()` | Effective BODY × 10 000 g, and 4× that *(Q36)*. Wounds lower it; effective BODY has no encumbrance malus, so no loop. |
 | `calculate_armor_encumberance()` | Sum over worn armor; overlapping zones cost at least 1. |
 | `bruise_capacity()` | 5 + `prellschaden` tag. |
 | `modifier_for_attribute / _skill / _tag` | Sums over advantages (see [advantages](advantages.md)). |
@@ -116,7 +116,9 @@ wounds only raise the target. `Ok(None)` with a healer.
 
 **Encumbrance** is the implemented table (it is the house rule; the wiki does not
 have it). Reflexes lose inventory + armor encumbrance, Move loses inventory
-encumbrance only. Integer math in `i64`: `weight * 10 / capacity`. BODY 0 means
+encumbrance only. Capacity comes from the effective BODY, so a Mortal wound
+(BODY thirded) can push a character into a higher encumbrance step *(Q36)*.
+Integer math in `i64`: `weight * 10 / capacity`. Effective BODY 0 means
 no capacity: any load gives the maximum malus (−8), no load gives 0.
 
 ## Design notes
@@ -140,5 +142,5 @@ function exists yet (see [roadmap](roadmap.md)).
 - Aging rules for characters older than 28 are unwritten (#22).
 - Situational advantage tags (`hören`, …) are not applied automatically; callers
   use `modifier_for_tag`.
-- 59 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
+- 61 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
   would be the first refactor if it grows.

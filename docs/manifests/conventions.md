@@ -49,7 +49,8 @@ calls `rand` directly.
 
 `AttributeValue { original, permanent }` is stored. Dis-/advantage modifiers
 are added on demand by `Character::permanent_attribute()`; anything temporary
-(wounds, encumbrance) by `Character::effective_attribute()`. Reason: several
+(wounds, encumbrance) by `Character::effective_attribute()`. Each rule names
+the level it uses. Reason: several
 modifier sources, no sync problems. Naming of the levels: see
 [character](character.md) *(Q36)*.
 

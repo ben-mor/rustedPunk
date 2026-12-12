@@ -240,10 +240,10 @@ Character {{ \n\
         );
     }
 
-    /// Body Type Modifier
-    /// How much damage gets reduced when being hit, based on the body stat.
+    /// Body Type Modifier: how much damage gets reduced when being hit.
+    /// Based on the permanent BODY, dis-/advantages included (Q36).
     pub fn btm(&self) -> i32 {
-        match self.attributes.get(&Attribute::Body).unwrap().permanent {
+        match self.permanent_attribute(Attribute::Body) {
             ..=2 => 0,
             3..=4 => 1,
             5..=7 => 2,
@@ -597,15 +597,11 @@ Character {{ \n\
         }
     }
 
-    /// Looks up the carry capacity of the character
-    /// Returns grams.
+    /// Carry capacity in grams: effective BODY × 10 kg, so wounds lower it
+    /// (Q36). The effective BODY has no encumbrance malus, so this does not
+    /// loop through [`Character::encumberance`].
     pub fn carry_capacity(&self) -> i32 {
-        self.attributes
-            .get(&Attribute::Body)
-            .unwrap()
-            .permanent
-            .max(0)
-            * 10000
+        self.effective_attribute(Attribute::Body) * 10000
     }
 
     /// Looks up the deadlift capacity of the character
@@ -2362,6 +2358,39 @@ mod tests {
             String::new(),
         )));
         assert_eq!(character.encumberance(), 8);
+    }
+
+    #[test]
+    fn test_btm_uses_permanent_body() {
+        use crate::advantages::{Advantage, AdvantageKind, ModifierTarget};
+        let mut character = unencumbered_shooter(); // BODY 10: BTM 4
+        assert_eq!(character.btm(), 4);
+        character.advantages.push(
+            Advantage::new(
+                "Testvorteil".to_string(),
+                AdvantageKind::Advantage,
+                5,
+                String::new(),
+            )
+            .with_modifier(ModifierTarget::Attribute(Attribute::Body), 1),
+        );
+        assert_eq!(character.btm(), 5);
+        // wounds don't lower it: Mortal 0 thirds the effective BODY only
+        character.current_damage = 13;
+        assert_eq!(character.btm(), 5);
+    }
+
+    #[test]
+    fn test_carry_capacity_uses_effective_body() {
+        let mut character = unencumbered_shooter(); // BODY 10
+        assert_eq!(character.carry_capacity(), 100_000);
+        // Critical leaves BODY alone
+        character.current_damage = 10;
+        assert_eq!(character.carry_capacity(), 100_000);
+        // Mortal 0 thirds it: (10 + 2) / 3 = 4
+        character.current_damage = 13;
+        assert_eq!(character.carry_capacity(), 40_000);
+        assert_eq!(character.deadlift(), 160_000);
     }
 
     #[test]

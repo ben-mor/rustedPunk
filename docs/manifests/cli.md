@@ -16,7 +16,7 @@ Requires a Rust toolchain (edition 2018, tested with cargo 1.91).
 
 ```bash
 cargo build
-cargo test          # 129 tests, no network needed
+cargo test          # 131 tests, no network needed
 cargo fmt --check
 cargo clippy --all-targets
 ```
