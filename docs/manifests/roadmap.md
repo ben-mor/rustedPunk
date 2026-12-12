@@ -15,7 +15,7 @@ Status as of 2026-12-12: M4–M6 merged (PR #32).
 | M4 | Skills with special functions | #15 | done, merged (PR #32) | [melee](melee.md) |
 | M5 | Weapons | #21 | done, merged (PR #32) | [weapons](weapons.md) |
 | M6 | Character generation | #9 | done, merged (PR #32) | [chargen](chargen.md) |
-| M7 | Web frontend | EPIC #33 | **on hold**, hosting/auth undecided (Q31) | — |
+| M7 | Web frontend | EPIC #33 | architecture decided (Q31); next: foundation #47 | — |
 | M8 | Campaign tools | — | planned, no decisions blocking | [campaign](campaign.md) |
 | — | Aging rules for characters over 28 | #22 | backlog, rules never written | [chargen](chargen.md) |
 | — | Situational dis-/advantage tags in rolls | #40 | backlog | [advantages](advantages.md) |
@@ -35,17 +35,33 @@ Vision: a web service on Ben's server where the GM prepares sessions and players
 maintain characters, live or as PDF printout, as each player prefers. AI agents
 can interact with it.
 
-**Blocked on Q31:** hosting (Docker or bare) and auth (per-user accounts or shared secret).
+**Decided 2026-12-12 (Q31 resolved):**
+- **Hosting:** bare install on Ben's server. Docker is not planned.
+- **Structure:** Cargo workspace with the engine library plus a `rusted-punk-server`
+  binary (axum + SQLite). One service layer, two front doors: HTML (rendered on the
+  server, htmx, live pushes via server-sent events) and JSON for agents.
+- **Roles:** per-user accounts; `Membership(user, campaign, role)` with role GM or
+  Player per campaign. Objects have an owner and a visibility (GM only / owner + GM /
+  group). One central `authorize(actor, action, resource)` with a full test table.
+- **Hidden information:** single facts (e.g. the reliability of a found gun) and whole
+  dis-/advantages can be GM-only; objects get GM notes. The player view omits hidden
+  facts and leaves no trace of them. Other players see name and appearance only.
+- **Rolls:** the player requests, the GM picks modifiers, the server rolls and pushes
+  the result. Hidden modifiers are folded into the result; known ones are listed.
+- **Login (#48):** username and password, plus magic email link via an SMTP account.
+  Until then the server runs local-only (127.0.0.1) and logs in as GM automatically.
 
 Sub-issues in priority order. Ben has detailed requirements for each; collect
 them when the sub-issue starts, **do not begin without them**.
 
 | Issue | Feature |
 |---|---|
-| #34 | Character maintenance UI, live and PDF. **First.** |
+| #47 | Foundation: server skeleton, SQLite, roles and hidden information, local mode. **First.** |
 | #35 | News tracker with propagation: merchants carry news, replaces a Gnumeric sheet, AI-agent collaboration |
 | #37 | Quick NSC / random encounters, post-apocalyptic adaptation; builds on `generate_nsc` |
-| #38 | Loot generation, data-driven tables, refresh the ~150-item list |
+| #38 | Loot table lookup / generation, data-driven tables, refresh the ~150-item list |
+| #48 | Login: username/password + magic email link. **Before players get access.** |
+| #34 | Character maintenance UI, live and PDF |
 | #39 | Session log with tags, unified with the character sheet; replaces the Fandom diary |
 | #36 | Automated full-auto rolls in the UI. **Lowest.** The engine part exists. |
 
@@ -53,7 +69,7 @@ Ground rule: the rules engine stays a pure library; the web layer is a thin,
 agent-friendly API on top (clean HTTP, possibly MCP).
 
 **Prerequisites the engine does not have yet:**
-- Loading and saving a `Character` (serde exists, no file functions).
+- Loading and saving a `Character` (serde exists, no file functions); part of #47.
 - Skill advancement (target level × 10 CP, Q32).
 - Anything with state across a session beyond `Character` fields.
 
