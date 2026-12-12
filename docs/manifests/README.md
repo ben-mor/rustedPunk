@@ -22,7 +22,9 @@ manifest disagree, fix whichever is wrong in the same change.
 | [campaign](campaign.md) | *(planned, M8)* | Workshop trading |
 
 Cross-cutting: [conventions](conventions.md) (units, number types, serde
-rules), [roadmap](roadmap.md) (milestones, issues, what is next).
+rules), milestones, issues and open questions live on GitHub:
+[milestones](https://github.com/ben-mor/rustedPunk/milestones),
+[issues](https://github.com/ben-mor/rustedPunk/issues).
 
 ## Dependency direction
 

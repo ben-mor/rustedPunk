@@ -48,6 +48,6 @@ readable error.
 
 ## Known gaps
 
-- Inventory has no way to remove an item or iterate over all items.
-- No load/save function; only serde (see [roadmap](roadmap.md)).
+- Inventory has no way to remove an item or iterate over all items (#53).
+- No load/save function; only serde (part of #47).
 - 7 tests.

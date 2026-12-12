@@ -52,6 +52,6 @@ serde with `Armor.protection_current` keyed by `HitZone` display name via
 
 ## Known gaps
 
-- No armor catalog (only test fixtures).
-- Zones degrade independently; there is no repair rule.
+- No armor catalog (only test fixtures) (#52).
+- Zones degrade independently; there is no repair rule (#52).
 - 6 tests.

@@ -5,7 +5,7 @@
 ## Purpose
 
 The project is a Rust **library** (the rules engine) plus a small **binary**. There
-is no server and no UI yet; the web app is milestone M7, see [roadmap](roadmap.md).
+is no server and no UI yet; the web app is milestone M7, EPIC #33.
 
 `lib.rs` contains only `mod` declarations and `pub use` re-exports. Add a new
 public type there or consumers cannot reach it.

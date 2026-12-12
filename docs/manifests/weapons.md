@@ -71,8 +71,8 @@ serde; stored in inventories as `WeaponItem`.
 
 ## Known gaps
 
-- Aiming/precision modifiers, quick-draw initiative (+3 for −3 on the action).
+- Aiming/precision modifiers, quick-draw initiative (+3 for −3 on the action) (#51).
 - Attachments beyond the `silencer` and `scope` flags.
-- Thrown range (RB5: 10 m × BODY, −10 m per kg over 1) is not calculated.
+- Thrown range (RB5: 10 m × BODY, −10 m per kg over 1) is not calculated (#51).
 - Grenades and area damage (#43). Silent weapons still make shot noise (#45).
 - 10 tests.
