@@ -33,8 +33,10 @@ must never be committed.** Weapon stats come from `Cyberpunk 2020 - Reference Bo
   the component manifest, tagged with its question number.
 - Standing instruction: report contradictions between RB5 values and other
   sources (wiki, sheet, earlier rulings) instead of silently picking one.
-- `OPEN-QUESTIONS.md` collects open questions in batches. Answered ones are folded
-  into the manifests and removed.
+- Open questions for Ben are GitHub issues with the label `question`, one issue per
+  question. Ben answers in the issue; the answer is folded into the component manifest,
+  tagged *(#N)*, and the issue is closed. Older answers carry *(Qn)* tags from the
+  former `OPEN-QUESTIONS.md` file (Q1–Q37).
 
 ## Fetching the wiki
 

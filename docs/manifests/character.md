@@ -135,7 +135,7 @@ no capacity: any load gives the maximum malus (−8), no load gives 0.
 ## Persistence
 
 `Character` derives serde. Attributes are keyed by `Display` name. No file load/save
-function exists yet (see [roadmap](roadmap.md)).
+function exists yet (part of #47).
 
 ## Known gaps
 

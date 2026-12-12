@@ -1,6 +1,6 @@
 # campaign
 
-**Status: planned (M8). No code yet.** Intended file: `src/campaign.rs`.
+**Status: planned (M8, #54). No code yet.** Intended file: `src/campaign.rs`.
 
 ## Purpose
 

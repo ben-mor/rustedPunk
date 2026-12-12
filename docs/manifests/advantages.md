@@ -53,6 +53,6 @@ each `advantage_catalog()` call.
 ## Known gaps
 
 - `ENGINE-TODO` rules: half-Prellschaden, RUN factor, Pech's always-fail-on-1,
-  Bluter.
+  Bluter (#50).
 - The `GUESS` lines in `data/advantages.toml` are resolved with #40.
 - 7 tests.
