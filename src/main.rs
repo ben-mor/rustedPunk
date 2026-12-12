@@ -16,9 +16,23 @@ fn main() {
     dice_test();
 }
 
-/// `cargo run -- chargen [--classic|--desaster] [name] [role] [age]`
+/// `cargo run -- chargen [--classic|--desaster] [--save FILE] [name] [role] [age]`
 /// Rolls an NSC skeleton: valid random attributes plus lifepath (Q29).
+/// `--save` also writes it as TOML (e.g. for `rusted-punk-server import`).
 fn chargen_command(args: &[String]) {
+    let mut args = args.to_vec();
+    let save_path = match args.iter().position(|arg| arg == "--save") {
+        Some(index) if index + 1 < args.len() => {
+            let path = args.remove(index + 1);
+            args.remove(index);
+            Some(path)
+        }
+        Some(_) => {
+            eprintln!("--save needs a file name");
+            std::process::exit(2);
+        }
+        None => None,
+    };
     let variant = if args.iter().any(|arg| arg == "--desaster") {
         LifepathVariant::Desaster
     } else {
@@ -35,6 +49,15 @@ fn chargen_command(args: &[String]) {
     let mut roller = RandomRoller;
     let (character, events) = generate_nsc(name, role, age, variant, &mut roller);
     character.print();
+    if let Some(path) = save_path {
+        match character.save_to_file(&path) {
+            Ok(()) => println!("Saved to {path}"),
+            Err(e) => {
+                eprintln!("cannot save to {path}: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     println!("Lifepath ({:?}):", variant);
     for event in events {
         if event.age > 0 {

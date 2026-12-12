@@ -2,12 +2,16 @@
 //! nothing about this crate; everything web- and database-related lives here.
 
 pub mod access;
+pub mod api;
 pub mod app;
 pub mod config;
 pub mod db;
+pub mod local;
 pub mod model;
 pub mod repo;
+pub mod service;
 pub mod view;
+pub mod web;
 
 pub use app::{router, serve, AppState};
 pub use config::Config;

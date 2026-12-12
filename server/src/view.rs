@@ -61,6 +61,32 @@ pub struct OutsideView {
     pub appearance: String,
 }
 
+impl ObjectView {
+    pub fn id(&self) -> ObjectId {
+        match self {
+            ObjectView::Gm(v) => v.id,
+            ObjectView::Sheet(v) => v.id,
+            ObjectView::Outside(v) => v.id,
+        }
+    }
+
+    pub fn kind(&self) -> ObjectKind {
+        match self {
+            ObjectView::Gm(v) => v.kind,
+            ObjectView::Sheet(v) => v.kind,
+            ObjectView::Outside(v) => v.kind,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            ObjectView::Gm(v) => &v.name,
+            ObjectView::Sheet(v) => &v.name,
+            ObjectView::Outside(v) => &v.name,
+        }
+    }
+}
+
 /// The most the actor may see of the object; `None` if nothing at all.
 pub fn view(actor: &Actor, object: &Object) -> Option<ObjectView> {
     let resource = Resource::object(object);
@@ -188,7 +214,7 @@ fn copy_without(value: &Value, path: &mut String, hidden: &HashSet<&str>) -> Val
 }
 
 /// RFC 6901: `~` becomes `~0`, `/` becomes `~1`.
-fn escape_token(key: &str) -> String {
+pub(crate) fn escape_token(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 

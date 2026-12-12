@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}rustedPunk{% endblock %} · rustedPunk</title>
+{#- htmx from a CDN (not vendored). Pages work without it; it only makes links swap the body instead of reloading. #}
+<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 1rem auto; padding: 0 1rem; color: #222; }
+  nav { margin-bottom: 1rem; font-size: 0.9rem; }
+  table { border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.1rem 0.6rem 0.1rem 0; vertical-align: top; }
+  th { font-weight: normal; color: #555; }
+  .secret { background: #fde8e8; }
+  .gm { border: 1px solid #e0b4b4; background: #fff6f6; padding: 0.5rem 1rem; margin: 1rem 0; }
+  .notes { white-space: pre-wrap; }
+</style>
+</head>
+<body hx-boost="true">
+<nav><a href="/">rustedPunk</a>{% block nav %}{% endblock %}</nav>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

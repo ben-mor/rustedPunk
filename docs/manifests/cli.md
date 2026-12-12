@@ -11,9 +11,9 @@ The project is a Cargo **workspace**:
 - `rusted-punk-server` (`server/`, edition 2021): the web app, milestone M7
   (EPIC #33, #47). So far: axum + tokio, config from environment variables,
   SQLite with embedded migrations and a `/health` route (#47 S2), data model
-  and repository (#47 S3), permissions and player views (#47 S4); pages
-  follow in S5. It depends on the engine, never the
-  other way round. Its own manifest follows in #47 S6; until then the server
+  and repository (#47 S3), permissions and player views (#47 S4), service
+  layer with a JSON API and HTML pages, local mode (#47 S5). It depends on
+  the engine, never the other way round. Its own manifest follows in #47 S6; until then the server
   is described here.
 
 `lib.rs` contains only `mod` declarations and `pub use` re-exports. Add a new
@@ -25,7 +25,7 @@ Requires a Rust toolchain (edition 2018, tested with cargo 1.91).
 
 ```bash
 cargo build --workspace
-cargo test --workspace          # 170 tests, no network needed
+cargo test --workspace          # 206 tests, no network needed
 cargo fmt --all --check
 cargo clippy --all-targets --workspace
 ```
@@ -43,29 +43,42 @@ Output is random for the shot and the checks. Good for a smoke test, nothing mor
 ### Random NSC
 
 ```bash
-cargo run -- chargen [--classic|--desaster] [name] [role] [age]
+cargo run -- chargen [--classic|--desaster] [--save FILE] [name] [role] [age]
 ```
 
 Defaults: classic variant, name `NSC`, role `Ganger`, age 22. Prints the character
 (attributes only) and the lifepath, one line per rolled table entry.
+`--save FILE` also writes the character as TOML (`Character::save_to_file`),
+e.g. to import it into the server.
 
 ```bash
 cargo run -- chargen --desaster Rex Nomad 27
+cargo run -- chargen --desaster --save /tmp/rex.toml Rex Nomad 27
 ```
 
 ### Web server
 
 ```bash
-cargo run -p rusted-punk-server
-curl http://127.0.0.1:8047/health   # {"status":"ok","schema_version":2}
+cargo run -p rusted-punk-server                       # then open http://127.0.0.1:8047/
+curl http://127.0.0.1:8047/health                     # {"status":"ok","schema_version":2}
+cargo run -p rusted-punk-server -- import /tmp/rex.toml   # add a character as GM-only NSC
 ```
 
-Stops cleanly on Ctrl-C. Configuration via environment variables (empty counts
+Stops cleanly on Ctrl-C.
+
+**Local mode** (the only mode until the login, #48): on start the server finds
+or creates the user `gm` and, if `gm` runs no campaign yet, a campaign
+`Desaster` with `gm` as GM. Every request acts as `gm`, but still turns that
+user into an `Actor` per campaign and passes `authorize()`. Because everyone
+is GM, the server refuses to bind anything but a loopback address
+(`127.0.0.0/8`, `::1`). `import FILE` reads a character TOML (as written by
+`chargen --save` or `Character::save_to_file`) and adds it as a `gm_only` NSC
+to the first campaign `gm` runs; it works while the server is running. Configuration via environment variables (empty counts
 as unset):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `RUSTEDPUNK_BIND` | `127.0.0.1:8047` | Address and port, must be `ip:port` |
+| `RUSTEDPUNK_BIND` | `127.0.0.1:8047` | Address and port, must be `ip:port` on loopback |
 | `RUSTEDPUNK_DB` | `$XDG_DATA_HOME/rustedpunk/rustedpunk.sqlite`, else `~/.local/share/rustedpunk/rustedpunk.sqlite` | SQLite file; missing directories are created |
 
 The database defaults to a path **outside the repository** because it will hold
@@ -152,19 +165,52 @@ hidden advantage, a hidden weapon fact and GM notes). If `/name` is hidden the
 view's name is empty, so the `name` column cannot give it away; the appearance
 comes from `/appearance` in the projected data. `view::visible` filters a list.
 
+#### Front doors (#47 S5)
+
+`service` is the one layer both front doors call: `my_campaigns(user)`,
+`actor(user, campaign)` (non-members get `NotFound`), `campaign(actor)`,
+`list_objects(actor, kind)` (`ObjectSummary { id, kind, name }` of what the
+actor may see, name from the view) and `get_object(actor, id)` (the
+`ObjectView`). Errors: `NotFound` (missing, hidden, other campaign, not a
+member: all the same), `Forbidden`, `Internal`. The front doors never touch
+`repo` for objects, so whatever the view leaves out cannot reach them.
+
+| JSON (`api.rs`) | HTML (`web.rs`, askama templates in `server/templates/`) |
+|---|---|
+| `GET /api/campaigns` → `[{id, name, role}]` | `GET /` → campaign list, or a redirect to the only campaign |
+| `GET /api/campaigns/{c}/objects[?kind=character\|nsc]` → `[{id, kind, name}]` | `GET /campaigns/{c}` → characters and NSCs |
+| `GET /api/campaigns/{c}/objects/{id}` → the view | `GET /campaigns/{c}/objects/{id}` → the view as a page |
+
+JSON errors are `{"error": "not found"}` etc. with the matching status; a
+hidden object answers exactly like an id that never existed (tested through
+both doors). The object page is rendered from the view alone: the data is
+flattened into a table (one row per value, nested values indented); in the GM
+view rows under a hidden fact path are tinted and GM notes, owner, visibility
+and the hidden paths are shown in a box. Other players get name and
+appearance. Pages load htmx 2.0.4 from unpkg with a `<script>` tag and use
+`hx-boost`; they work the same without it. askama escapes all values.
+
+`AppState` holds the connection and the acting user; `AppState::acting_as`
+gives the same database as another user (stands in for the login in tests).
+`server/tests/front_doors.rs` runs both doors as GM, owner, other player and
+non-member and checks that GM notes, hidden facts and hidden objects never
+show up for players.
+
 ## Dependencies
 
 Engine: `uuid`, `serde`, `serde_with`, `toml`, `rand`; dev: `tempfile`.
 Server: `axum`, `tokio`, `rusqlite` (feature `bundled`: SQLite is compiled in,
-no system library needed), `serde`, `serde_json`, `uuid`; dev: `tempfile`.
+no system library needed), `askama` (templates, compiled into the binary),
+`serde`, `serde_json`, `uuid`; dev: `tempfile`, `tower` (to call the router
+in tests). htmx comes from a CDN, nothing is vendored.
 `Cargo.lock` is committed (the workspace builds binaries, so builds should be
 reproducible).
 
 ## Known gaps
 
 - Argument parsing is positional and hand-rolled; no `--help`.
-- No command loads or saves a character; the library can (`Character::load_from_file`,
-  `save_to_file`, see [character](character.md)).
+- The demo binary only saves characters (`chargen --save`); loading is in the
+  library (`Character::load_from_file`) and in `rusted-punk-server import`.
 - The demo functions are not tests; they print and assert nothing.
 - Server: one SQLite connection behind a mutex, shared by all requests. Enough
   for a table of players; switch to a pool if it ever shows up as a bottleneck.
@@ -176,10 +222,16 @@ reproducible).
   switches to stable ids such as item UUIDs).
 - Server: no functions to delete users or campaigns yet; nobody needs them.
 - Server: when a player's edit is written back, the hidden facts they never
-  saw must be kept (merge, not replace). Nothing writes player edits yet (S5
-  is read-only); whoever adds it must handle this.
+  saw must be kept (merge, not replace). Nothing writes player edits yet (the
+  front doors are read-only); whoever adds it must handle this.
 - Server: removing a hidden fact leaves the data without that key, so a
   hidden required field (e.g. a weapon's reliability) cannot be read back
   into an engine type from a sheet view. Views are JSON; render from that.
+- Server: the object page is a generic table of the JSON data, not a
+  character sheet layout; that comes with the character UI (#34). Owners show
+  as user ids.
+- Server: the htmx `<script>` tag has no `integrity` hash (computing one would
+  mean downloading the file); add it when pinning htmx for real.
+- Server: no forms yet; objects come in via `import` or the repository.
 - Server: players cannot create objects yet (`CreateObject` is GM only);
   revisit with the character UI (#34).

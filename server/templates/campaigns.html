@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Campaigns{% endblock %}
+{% block content %}
+<h1>Campaigns</h1>
+{% if campaigns.is_empty() %}
+<p>You are not in any campaign yet.</p>
+{% else %}
+<ul>
+{% for campaign in campaigns %}
+  <li><a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> ({{ campaign.role }})</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block nav %} › <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a>{% endblock %}
+{% block content %}
+<h1>{% if name.is_empty() %}(no name){% else %}{{ name }}{% endif %}</h1>
+<p>{% if kind == ObjectKind::Nsc %}NSC{% else %}Character{% endif %}</p>
+{% if let Some(gm) = gm %}
+<section class="gm">
+  <p>GM only. Owner: user {{ gm.owner.0 }} · visibility: {{ gm.visibility }} · last change: {{ gm.updated_at }}</p>
+  {% if !gm.notes.is_empty() %}<p class="notes">{{ gm.notes }}</p>{% endif %}
+  {% if !gm.hidden_facts.is_empty() %}
+  <p>Hidden from players (marked below):</p>
+  <ul>{% for fact in gm.hidden_facts %}<li><code>{{ fact }}</code></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+{% if let Some(appearance) = appearance %}
+<p>{{ appearance }}</p>
+{% endif %}
+{% if !rows.is_empty() %}
+<table>
+{% for row in rows %}
+  <tr{% if row.hidden %} class="secret"{% endif %}><th style="padding-left: {{ row.depth }}em">{{ row.key }}</th><td>{{ row.value }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

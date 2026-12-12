@@ -1,6 +1,6 @@
 //! Starts the whole app in-process on a real socket and talks HTTP to it.
 
-use rusted_punk_server::{db, serve, AppState};
+use rusted_punk_server::{db, local, serve, AppState};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use tokio::net::TcpListener;
@@ -21,9 +21,14 @@ fn http_get(addr: SocketAddr, path: &str) -> String {
 async fn health_route_answers_over_http() {
     let dir = tempfile::tempdir().unwrap();
     let conn = db::open(&dir.path().join("test.sqlite")).unwrap();
+    let gm = local::local_gm(&conn).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(serve(listener, AppState::new(conn), std::future::pending()));
+    let server = tokio::spawn(serve(
+        listener,
+        AppState::new(conn, gm),
+        std::future::pending(),
+    ));
 
     let (health, missing) = tokio::task::spawn_blocking(move || {
         (http_get(addr, "/health"), http_get(addr, "/no-such-page"))

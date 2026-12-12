@@ -1,0 +1,9 @@
+{% if objects.is_empty() %}
+<p>None yet.</p>
+{% else %}
+<ul>
+{% for object in objects %}
+  <li><a href="/campaigns/{{ campaign.id.0 }}/objects/{{ object.id }}">{% if object.name.is_empty() %}(no name){% else %}{{ object.name }}{% endif %}</a></li>
+{% endfor %}
+</ul>
+{% endif %}

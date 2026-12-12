@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 /// Loopback only: the server holds GM secrets and has no login yet (#48).
+/// Until then it runs in local mode, which refuses any other address.
 pub const DEFAULT_BIND: &str = "127.0.0.1:8047";
 
 /// Overrides the bind address, e.g. `127.0.0.1:9000`.
@@ -21,6 +22,9 @@ pub struct Config {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ConfigError {
     InvalidBind(String),
+    /// Local mode logs everyone in as GM, so it must not be reachable from
+    /// other machines.
+    NotLoopback(SocketAddr),
     /// Neither `RUSTEDPUNK_DB`, `XDG_DATA_HOME` nor `HOME` is usable.
     NoDataDir,
 }
@@ -34,6 +38,11 @@ impl fmt::Display for ConfigError {
                     "{ENV_BIND}={value:?} is not an address like {DEFAULT_BIND}"
                 )
             }
+            ConfigError::NotLoopback(addr) => write!(
+                f,
+                "{ENV_BIND}={addr} is not a loopback address; without a login (#48) the server \
+                 logs everyone in as GM and may only listen on 127.0.0.1 or [::1]"
+            ),
             ConfigError::NoDataDir => write!(
                 f,
                 "cannot find a data directory (HOME is not set); set {ENV_DB} to the database file"
@@ -55,9 +64,12 @@ impl Config {
         let get = |key: &str| get(key).filter(|value| !value.is_empty());
 
         let bind_text = get(ENV_BIND).unwrap_or_else(|| DEFAULT_BIND.to_string());
-        let bind = bind_text
+        let bind: SocketAddr = bind_text
             .parse()
             .map_err(|_| ConfigError::InvalidBind(bind_text))?;
+        if !bind.ip().is_loopback() {
+            return Err(ConfigError::NotLoopback(bind));
+        }
 
         let db_path = match get(ENV_DB) {
             Some(path) => PathBuf::from(path),
@@ -149,6 +161,20 @@ mod tests {
             config_with(&[(ENV_BIND, "localhost"), ("HOME", "/home/gm")]),
             Err(ConfigError::InvalidBind("localhost".to_string()))
         );
+    }
+
+    #[test]
+    fn local_mode_refuses_addresses_other_machines_can_reach() {
+        for addr in ["0.0.0.0:8047", "192.168.1.5:8047", "[::]:8047"] {
+            assert_eq!(
+                config_with(&[(ENV_BIND, addr), ("HOME", "/home/gm")]),
+                Err(ConfigError::NotLoopback(addr.parse().unwrap())),
+                "{addr}"
+            );
+        }
+        for addr in ["127.0.0.1:9000", "127.0.0.2:9000", "[::1]:9000"] {
+            assert!(config_with(&[(ENV_BIND, addr), ("HOME", "/home/gm")]).is_ok());
+        }
     }
 
     #[test]

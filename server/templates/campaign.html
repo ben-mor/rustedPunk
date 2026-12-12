@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ campaign.name }}{% endblock %}
+{% block content %}
+<h1>{{ campaign.name }}</h1>
+<p>You are {% if role == Role::Gm %}the GM{% else %}a player{% endif %} here.</p>
+<h2>Characters</h2>
+{% let objects = characters %}
+{% include "object_list.html" %}
+<h2>NSCs</h2>
+{% let objects = nscs %}
+{% include "object_list.html" %}
+{% endblock %}
