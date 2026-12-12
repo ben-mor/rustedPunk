@@ -2,7 +2,7 @@
 
 Helper tool for a Cyberpunk 2020 campaign with extensive homebrew rules
 (post-apocalyptic barter world, GURPS advantages, custom dice and damage rules).
-Status as of 2026-07-10, branch `m4-m6` (PR #32, open).
+Status as of 2026-12-12: M4–M6 merged (PR #32).
 
 ## Milestones
 
@@ -12,19 +12,22 @@ Status as of 2026-07-10, branch `m4-m6` (PR #32, open).
 | M1 | Dice engine | #11 | done, merged | [dice](dice.md) |
 | M2 | Damage details, injuries, healing | #19, #13 | done, merged (PR #28) | [character](character.md), [health](health.md) |
 | M3 | Dis-/advantages | #10 | done, merged (PR #29, KO check PR #30) | [advantages](advantages.md) |
-| M4 | Skills with special functions | #15 | done, **PR #32** | [melee](melee.md) |
-| M5 | Weapons | #21 | done, **PR #32** | [weapons](weapons.md) |
-| M6 | Character generation | #9 | done, **PR #32** | [chargen](chargen.md) |
+| M4 | Skills with special functions | #15 | done, merged (PR #32) | [melee](melee.md) |
+| M5 | Weapons | #21 | done, merged (PR #32) | [weapons](weapons.md) |
+| M6 | Character generation | #9 | done, merged (PR #32) | [chargen](chargen.md) |
 | M7 | Web frontend | EPIC #33 | **on hold**, hosting/auth undecided (Q31) | — |
 | M8 | Campaign tools | — | planned, no decisions blocking | [campaign](campaign.md) |
 | — | Aging rules for characters over 28 | #22 | backlog, rules never written | [chargen](chargen.md) |
 | — | Situational dis-/advantage tags in rolls | #40 | backlog | [advantages](advantages.md) |
 | — | Training: raise skills and attributes with CP | #41 | backlog, attribute cost rule open | [character](character.md), [chargen](chargen.md) |
+| — | Skills with side effects (Streetwise, Interface) | #42 | backlog, split from #15 | [melee](melee.md) |
+| — | Grenades and Molotov area damage | #43 | backlog, split from #21 | [weapons](weapons.md) |
+| — | Lifepath: sibling relationship per sibling | #44 | backlog | [chargen](chargen.md) |
+| — | Silent weapons need no silencer | #45 | backlog | [weapons](weapons.md) |
 
-PR #32 closes #9, #15 and #21 when merged.
-
-**Review focus for PR #32:** `data/lifepath_classic.toml` (transcription from a
-text-less scan), the `GUESS` lines in `data/advantages.toml`, Sling and Molotov stats.
+**PR #32 review results:** `data/lifepath_classic.toml` confirmed by Ben; Sling
+stats set by Ben; Molotov is thrown, otherwise a guess until #43; the `GUESS`
+lines in `data/advantages.toml` are resolved with #40.
 
 ## M7: web frontend (EPIC #33)
 

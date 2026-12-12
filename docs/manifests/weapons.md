@@ -10,7 +10,8 @@ Weapons as inventory items, the RAW-based starter catalog, fire modes, and shot 
 
 | Item | Notes |
 |---|---|
-| `Weapon` | `category`, `weapon_accuracy` (WA), `concealability`, `availability`, `damage: DiceExpr`, `damage_type`, `magazine`, `rate_of_fire`, `reliability`, `range_m`, `silencer`, `scope`, `item`. Melee weapons use 0 for magazine and ROF, and `range_m` is reach. |
+| `Weapon` | `category`, `weapon_accuracy` (WA), `concealability`, `availability`, `damage: DiceExpr`, `damage_type`, `magazine`, `rate_of_fire`, `reliability`, `silencer`, `scope`, `range`, `item`. Melee weapons use 0 for magazine and ROF. |
+| `WeaponRange` | `Meters(n)` (melee weapons: reach) or `Thrown` (depends on the thrower, skill Werfen; not calculated yet). Serialized as `{ type, of }`. |
 | `Weapon::catalog()` | One entry per category (below). |
 | `WeaponCategory` | `Knife, Club, Axe, Spear, BrassKnuckles, Pistol, Smg, Rifle, Shotgun, Bow, RocketLauncher, Sling, Shuriken, Molotov`. `melee_class()`, `is_gunshot()`. |
 | `DamageType` | `Blunt, Slashing, ArmorPiercing, HollowPoint, Fire`. |
@@ -29,8 +30,13 @@ Weapons as inventory items, the RAW-based starter catalog, fire modes, and shot 
   each entry. Entries: Combat Knife, Club, Axe, Speer, Brass Knuckles, Militech
   Arms Avenger, Uzi Miniauto 9, AK-47 (5d6), Ithaca Stakeout, TomKatt Hunting
   Bow, LAW, Schleuder, Bo-Shuriken, Molotov-Cocktail.
-- **BEST GUESS, no RB5 entry:** Schleuder (sling) and Molotov-Cocktail. Marked in
-  comments, need review.
+- **No RB5 entry:** Schleuder (sling) and Molotov-Cocktail.
+  - Schleuder: combat stats from Ben (PR #32 review): WA −1, pocket, 2d6+3,
+    1 round per magazine, 1 per turn, very reliable, 50 m. Availability, price
+    and weight are estimates.
+  - Molotov-Cocktail: thrown (skill Werfen). Everything else (2d10 fire, 2 m
+    radius, keeps burning) is a guess; it gets another look with grenades (#43).
+- Grenades are not in the catalog (#43).
 - **AK damage:** the classic AK-47 is 5d6. The wiki's "6d6+2" is the Czar AK-47
   / A-80 variant; the wiki page conflated them.
 - Availability and cost stay in the model so the tool can serve classic CP2020
@@ -57,7 +63,7 @@ Weapons as inventory items, the RAW-based starter catalog, fire modes, and shot 
 - Aiming and precision modifiers (head shot −4, aim +1/round up to +3, ambush +5,
   prone +1, tripod +2, laser +1, scope +1/+2 at extreme range, motionless target +4)
   are **not** encoded. The caller applies them.
-- Field order in `Weapon` matters for TOML: `item` last.
+- Field order in `Weapon` matters for TOML: `range` and `item` (tables) after the scalars.
 
 ## Persistence
 
@@ -67,4 +73,6 @@ serde; stored in inventories as `WeaponItem`.
 
 - Aiming/precision modifiers, quick-draw initiative (+3 for −3 on the action).
 - Attachments beyond the `silencer` and `scope` flags.
-- 8 tests.
+- Thrown range (RB5: 10 m × BODY, −10 m per kg over 1) is not calculated.
+- Grenades and area damage (#43). Silent weapons still make shot noise (#45).
+- 10 tests.

@@ -59,8 +59,8 @@ title = "Eltern"
 entries = [ { min = 1, max = 6, text = "...", goto = "optional_table" } ]
 ```
 
-- `lifepath_classic.toml`: best-effort transcription from RB5 (the core manual is a
-  text-less scan). **Needs review.**
+- `lifepath_classic.toml`: transcription of the RAW tables, reviewed by Ben
+  against CP2020 Core p.35ff (PR #32).
 - `lifepath_desaster.toml`: starts as a copy of classic. Meant to be edited into
   the post-apocalyptic setting (e.g. "Konzern" → "Dom").
 - Both are embedded with `include_str!`; invalid data panics at first use.
@@ -74,6 +74,6 @@ entries = [ { min = 1, max = 6, text = "...", goto = "optional_table" } ]
 ## Known gaps
 
 - Aging rules (#22).
-- Classic lifepath transcription is unreviewed (review item for PR #32).
+- The sibling relationship is rolled once, not once per sibling (#44).
 - The desaster variant is still identical to classic.
 - 18 tests.

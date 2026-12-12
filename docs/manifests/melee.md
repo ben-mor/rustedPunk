@@ -58,4 +58,5 @@ Enums derive serde. Skills are stored on the character by name.
 
 - Throw's stun check, Hold's per-round bonus and Dodge's −2 are stated in the
   action docs but not enforced by code.
+- Skills with side effects beyond checks (Streetwise, Interface) are #42.
 - 3 tests.
