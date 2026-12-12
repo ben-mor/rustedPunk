@@ -163,21 +163,27 @@ pub struct HitOutcome {
     pub through_and_through: bool,
 }
 
+/// The nine attribute values a new character starts with.
+///
+/// Only used by [`Character::new`]. Named fields instead of nine positional
+/// `i32` arguments, so the values can't be passed in the wrong order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConstructorAttributes {
+    pub att: i32,
+    pub mov: i32,
+    pub coo: i32,
+    pub emp: i32,
+    pub luck: i32,
+    pub int: i32,
+    pub body: i32,
+    pub refl: i32,
+    pub tec: i32,
+}
+
 impl Character {
-    pub fn new(
-        name: String,
-        role: String,
-        age: i32,
-        att: i32,
-        mov: i32,
-        coo: i32,
-        emp: i32,
-        luck: i32,
-        int: i32,
-        body: i32,
-        refl: i32,
-        tec: i32,
-    ) -> Self {
+    /// Creates a character. Every attribute starts with `base` and `actual`
+    /// set to the given value; the luck pool starts full.
+    pub fn new(name: String, role: String, age: i32, attributes: ConstructorAttributes) -> Self {
         let mut character = Character {
             name,
             role,
@@ -189,75 +195,27 @@ impl Character {
             current_bruise: 0,
             pending_roll_malus: 0,
             healing_progress: 0,
-            current_luck: luck,
+            current_luck: attributes.luck,
             damage_notes: "".to_string(),
             skills: Vec::new(),
             advantages: Vec::new(),
         };
 
-        character.attributes.insert(
-            Attribute::Attractiveness,
-            AttributeValue {
-                base: att,
-                actual: att,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Move,
-            AttributeValue {
-                base: mov,
-                actual: mov,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Coolness,
-            AttributeValue {
-                base: coo,
-                actual: coo,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Empathy,
-            AttributeValue {
-                base: emp,
-                actual: emp,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Luck,
-            AttributeValue {
-                base: luck,
-                actual: luck,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Intelligence,
-            AttributeValue {
-                base: int,
-                actual: int,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Body,
-            AttributeValue {
-                base: body,
-                actual: body,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Reflexes,
-            AttributeValue {
-                base: refl,
-                actual: refl,
-            },
-        );
-        character.attributes.insert(
-            Attribute::Tech,
-            AttributeValue {
-                base: tec,
-                actual: tec,
-            },
-        );
+        for (attribute, value) in [
+            (Attribute::Attractiveness, attributes.att),
+            (Attribute::Move, attributes.mov),
+            (Attribute::Coolness, attributes.coo),
+            (Attribute::Empathy, attributes.emp),
+            (Attribute::Luck, attributes.luck),
+            (Attribute::Intelligence, attributes.int),
+            (Attribute::Body, attributes.body),
+            (Attribute::Reflexes, attributes.refl),
+            (Attribute::Tech, attributes.tec),
+        ] {
+            character
+                .attributes
+                .insert(attribute, AttributeValue::new(value, value));
+        }
 
         character
     }
@@ -1035,15 +993,17 @@ mod tests {
             "test-Name".to_string(),
             "test-Role".to_string(),
             25,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
+            ConstructorAttributes {
+                att: 10,
+                mov: 10,
+                coo: 10,
+                emp: 10,
+                luck: 10,
+                int: 10,
+                body: 10,
+                refl: 10,
+                tec: 10,
+            },
         );
         let kevlar_shirt = kev_shirt();
         let kevlar_shirt_uuid = kevlar_shirt.item.uuid;
@@ -1851,15 +1811,17 @@ mod tests {
             "Name".to_string(),
             "Role".to_string(),
             25,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
-            10,
+            ConstructorAttributes {
+                att: 10,
+                mov: 10,
+                coo: 10,
+                emp: 10,
+                luck: 10,
+                int: 10,
+                body: 10,
+                refl: 10,
+                tec: 10,
+            },
         );
 
         let inner_armor = leather_boots();
@@ -1932,15 +1894,17 @@ mod tests {
             "Shooter".to_string(),
             "Solo".to_string(),
             25,
-            5,
-            6,
-            5,
-            5,
-            5,
-            5,
-            10,
-            8,
-            5,
+            ConstructorAttributes {
+                att: 5,
+                mov: 6,
+                coo: 5,
+                emp: 5,
+                luck: 5,
+                int: 5,
+                body: 10,
+                refl: 8,
+                tec: 5,
+            },
         );
         character
             .skills

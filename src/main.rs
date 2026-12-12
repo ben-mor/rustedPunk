@@ -1,6 +1,6 @@
 use rusted_punk::{
-    generate_nsc, Armor, Attribute, Character, DamageType, Difficulty, HitZone, Item,
-    LifepathVariant, List, RandomRoller, Skill,
+    generate_nsc, Armor, Attribute, Character, ConstructorAttributes, DamageType, Difficulty,
+    HitZone, Item, LifepathVariant, List, RandomRoller, Skill,
 };
 
 fn main() {
@@ -50,15 +50,17 @@ fn dice_test() {
         "Testschütze".to_string(),
         "Solo".to_string(),
         25,
-        5,
-        6,
-        5,
-        5,
-        5,
-        5,
-        7,
-        8,
-        5,
+        ConstructorAttributes {
+            att: 5,
+            mov: 6,
+            coo: 5,
+            emp: 5,
+            luck: 5,
+            int: 5,
+            body: 7,
+            refl: 8,
+            tec: 5,
+        },
     );
     character
         .skills
@@ -130,15 +132,17 @@ fn character_test() {
         "Erwin Müller".to_string(),
         "Corporate".to_string(),
         23,
-        3,
-        4,
-        3,
-        3,
-        3,
-        10,
-        7,
-        6,
-        10,
+        ConstructorAttributes {
+            att: 3,
+            mov: 4,
+            coo: 3,
+            emp: 3,
+            luck: 3,
+            int: 10,
+            body: 7,
+            refl: 6,
+            tec: 10,
+        },
     );
     cool_guy.inventory.push(Box::new(Item::new(
         None,

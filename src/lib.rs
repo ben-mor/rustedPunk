@@ -13,7 +13,9 @@ pub use self::advantages::{
     TAG_BRUISE_SCALE, TAG_HEALING_RATE, TAG_INITIATIVE,
 };
 pub use self::armor::{Armor, HitZone};
-pub use self::character::{Attribute, AttributeValue, Character, HitOutcome, List, Skill};
+pub use self::character::{
+    Attribute, AttributeValue, Character, ConstructorAttributes, HitOutcome, List, Skill,
+};
 pub use self::chargen::{
     age_points, generate_nsc, roll_background, roll_life_events, skill_cost, skill_point_pool,
     starting_money, validate_attributes, validate_character, validate_skill_budget,

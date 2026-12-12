@@ -18,6 +18,7 @@ component; most rules land here.
 | `Attribute` | `Attractiveness, Move, Coolness, Empathy, Luck, Intelligence, Body, Reflexes, Tech`. `FromStr` is case-insensitive. |
 | `Attributes` | Newtype over `BTreeMap<Attribute, AttributeValue>`, derefs to the map. |
 | `AttributeValue { base, actual }` | `base` = value at creation, never changes. `actual` = sheet value incl. semi-permanent changes (cyberware, training, old injuries). |
+| `ConstructorAttributes` | Nine named `i32` fields (`att`, `mov`, `coo`, `emp`, `luck`, `int`, `body`, `refl`, `tec`). Input to `Character::new` only. |
 | `Skill { name, base, level, level_up_modifier }` | `base` is the governing `Attribute`. |
 | `List(Vec<Skill>)` | Display wrapper for skill lists. Not used by `Character`. |
 | `HitOutcome` | `real_damage`, `bruise_added`, `converted_bruise_damage`, `ko_check_required`, `through_and_through`. |
@@ -104,8 +105,10 @@ encumbrance only. Integer math: `weight * 10 / capacity`.
 
 - Effective values are computed on demand, never cached (see [conventions](conventions.md)).
 - Wound penalties apply **before** encumbrance *(Q19)*.
-- `Character::new` takes nine positional attribute arguments; easy to misorder.
-  Order: att, mov, coo, emp, luck, int, body, refl, tec.
+- `Character::new(name, role, age, ConstructorAttributes { att, mov, coo, emp, luck,
+  int, body, refl, tec })`. Named fields so values can't be passed in the wrong
+  order. The struct exists only for the constructor; the sheet itself stores the
+  `Attributes` map.
 - Armor handling downcasts `Box<dyn InventoryItem>` to `Armor` and panics if a
   worn uuid is missing or not armor. That is a corrupted-data case.
 

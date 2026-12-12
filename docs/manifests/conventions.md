@@ -54,9 +54,9 @@ problems.
 ## Tests
 
 Colocated in each module (`#[cfg(test)]`). `cargo test` must pass before a PR.
-`cargo fmt` clean. `cargo clippy` shows two known `too_many_arguments` warnings
-(`Character::new`, `Armor::new`); fixing them means a builder or struct
-argument and is deferred.
+`cargo fmt` clean. `cargo clippy` shows one known `too_many_arguments` warning
+(`Armor::new`). Prefer a struct with named fields over long lists of same-typed
+positional arguments (see `ConstructorAttributes`).
 
 ## Workflow
 

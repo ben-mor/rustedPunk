@@ -1,5 +1,5 @@
 use crate::advantages::{validate_budget, AdvantageKind};
-use crate::character::{Attribute, Character, Skill};
+use crate::character::{Attribute, Character, ConstructorAttributes, Skill};
 use crate::dice::DieRoller;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -331,15 +331,17 @@ pub fn generate_nsc(
         name,
         role,
         age,
-        values[&Attribute::Attractiveness],
-        values[&Attribute::Move],
-        values[&Attribute::Coolness],
-        values[&Attribute::Empathy],
-        values[&Attribute::Luck],
-        values[&Attribute::Intelligence],
-        values[&Attribute::Body],
-        values[&Attribute::Reflexes],
-        values[&Attribute::Tech],
+        ConstructorAttributes {
+            att: values[&Attribute::Attractiveness],
+            mov: values[&Attribute::Move],
+            coo: values[&Attribute::Coolness],
+            emp: values[&Attribute::Empathy],
+            luck: values[&Attribute::Luck],
+            int: values[&Attribute::Intelligence],
+            body: values[&Attribute::Body],
+            refl: values[&Attribute::Reflexes],
+            tec: values[&Attribute::Tech],
+        },
     );
 
     let mut events = roll_background(variant, roller);
@@ -359,15 +361,17 @@ mod tests {
             "Testfall".to_string(),
             "Tech".to_string(),
             25,
-            7, // att
-            7, // mov
-            7, // coo
-            7, // emp
-            6, // luck
-            5, // int
-            9, // body
-            5, // refl
-            7, // tec
+            ConstructorAttributes {
+                att: 7,
+                mov: 7,
+                coo: 7,
+                emp: 7,
+                luck: 6,
+                int: 5,
+                body: 9,
+                refl: 5,
+                tec: 7,
+            },
         )
     }
 
@@ -383,15 +387,17 @@ mod tests {
             "K".to_string(),
             "R".to_string(),
             20,
-            7,
-            7,
-            7,
-            7,
-            6,
-            4,
-            10,
-            5,
-            7,
+            ConstructorAttributes {
+                att: 7,
+                mov: 7,
+                coo: 7,
+                emp: 7,
+                luck: 6,
+                int: 4,
+                body: 10,
+                refl: 5,
+                tec: 7,
+            },
         );
         let errors = validate_attributes(&character).unwrap_err();
         assert!(errors.iter().any(|error| error.contains("Intelligence")));

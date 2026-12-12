@@ -18,7 +18,7 @@ Requires a Rust toolchain (edition 2018, tested with cargo 1.91).
 cargo build
 cargo test          # 109 tests, no network needed
 cargo fmt --check
-cargo clippy        # two known too_many_arguments warnings
+cargo clippy        # one known warning: too_many_arguments on Armor::new
 ```
 
 ### Demo
