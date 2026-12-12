@@ -420,13 +420,14 @@ mod tests {
         let mut nine_mm = ak.clone();
         nine_mm.damage = "2d6+2".parse().unwrap();
 
-        // Hausregeln 200 m examples (no bullet bonus in the examples),
-        // −2 per 50 m. The wiki's 1200 m examples count per 100 m instead;
-        // open question Q34.
+        // Hausregeln examples (no bullet bonus in the examples), −2 per 50 m.
+        // The bonus may go negative: a malus on the hearing check.
         // AK 5d6: 5 × 3 × 3 = 45 initial
         assert_eq!(shot_noise_bonus(ak, 0, 200, 0, 0), 37);
+        assert_eq!(shot_noise_bonus(ak, 0, 1200, 0, 0), -3);
         // 9mm 2d6+2: (2 × 3 + 2) × 3 = 24 initial
         assert_eq!(shot_noise_bonus(&nine_mm, 0, 200, 0, 0), 16);
+        assert_eq!(shot_noise_bonus(&nine_mm, 0, 1200, 0, 0), -24);
     }
 
     #[test]

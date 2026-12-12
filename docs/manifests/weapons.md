@@ -42,8 +42,8 @@ Weapons as inventory items, the RAW-based starter catalog, fire modes, and shot 
 - **Noise:** hearing check vs 15 with bonus = average damage × 3 (silencer
   halves that), −2 per wall, −6 per soundproofed wall, −2 per 50 m, +2 per
   bullet fired that round. Direction is known if the check succeeds by 10+.
-  The wiki's 200 m examples (AK 37, 9mm 16) are tests. Its 1200 m examples count
-  per 100 m instead (Q34, open).
+  The bonus may go negative, a malus on the check *(Q34)*. The wiki's examples
+  are tests: AK 37 at 200 m, −3 at 1200 m; 9mm 16 and −24.
 - **Silencer** *(Q33)*: basis = (floor(sides / 2) × dice + bonus) × 3; a silencer
   gives floor(basis / 2). Rounded down at every step: AK 22, 9mm 12.
 - `DamageType::Fire`: armor protects like Blunt, never cripples.
@@ -67,5 +67,4 @@ serde; stored in inventories as `WeaponItem`.
 
 - Aiming/precision modifiers, quick-draw initiative (+3 for −3 on the action).
 - Attachments beyond the `silencer` and `scope` flags.
-- Distance steps, see Q34 in `OPEN-QUESTIONS.md`.
 - 8 tests.
