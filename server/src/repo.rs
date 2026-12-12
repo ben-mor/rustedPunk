@@ -2,8 +2,8 @@
 //! `rusqlite::Connection`.
 //!
 //! This layer checks no permissions and returns objects with all their
-//! secrets. Callers go through `authorize()` and the player-view projection
-//! (#47 S4) before anything reaches a user.
+//! secrets. Callers go through [`crate::access::authorize`] and
+//! [`crate::view::view`] before anything reaches a user.
 
 use crate::model::{
     Campaign, CampaignId, FactPath, Membership, NewObject, Object, ObjectId, ObjectKind, Role,

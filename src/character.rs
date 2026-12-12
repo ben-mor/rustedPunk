@@ -21,6 +21,10 @@ pub struct Character {
     pub name: String,
     pub role: String,
     pub age: i32,
+    /// How the character looks, as free text. Other players see only the name
+    /// and this (#47). Missing in older saves, hence the default.
+    #[serde(default)]
+    pub appearance: String,
     pub current_damage: i32,
     /// Prellschaden scale: accumulated bruise points (0–4). Every 5 points
     /// convert into 1 real damage and the scale resets.
@@ -194,6 +198,7 @@ impl Character {
             name,
             role,
             age,
+            appearance: String::new(),
             attributes: Attributes(BTreeMap::new()),
             inventory: Inventory::new(),
             worn_armor: Vec::new(),

@@ -14,7 +14,7 @@ component; most rules land here.
 
 | Type | Notes |
 |---|---|
-| `Character` | name, role, age, `current_damage`, `current_bruise`, `pending_roll_malus`, `healing_progress` (quarter-days), `current_luck`, `damage_notes`, `worn_armor: Vec<Uuid>` (index 0 = innermost), `skills`, `advantages`, `attributes`, `inventory`. |
+| `Character` | name, role, age, `appearance` (free text; other players see only name and this, #47; defaults to empty in older saves), `current_damage`, `current_bruise`, `pending_roll_malus`, `healing_progress` (quarter-days), `current_luck`, `damage_notes`, `worn_armor: Vec<Uuid>` (index 0 = innermost), `skills`, `advantages`, `attributes`, `inventory`. |
 | `Attribute` | `Attractiveness, Move, Coolness, Empathy, Luck, Intelligence, Body, Reflexes, Tech`. `FromStr` is case-insensitive. |
 | `Attributes` | Newtype over `BTreeMap<Attribute, AttributeValue>`, derefs to the map. |
 | `AttributeValue { original, permanent }` | Stored levels *(Q36)*. `original` = born or built that way, set at creation, never changes. `permanent` = sheet value: original plus lifepath, critical wounds, cyberware, permanent trauma, training. `new(original, permanent)`. |

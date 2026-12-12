@@ -11,7 +11,8 @@ The project is a Cargo **workspace**:
 - `rusted-punk-server` (`server/`, edition 2021): the web app, milestone M7
   (EPIC #33, #47). So far: axum + tokio, config from environment variables,
   SQLite with embedded migrations and a `/health` route (#47 S2), data model
-  and repository (#47 S3); permissions and pages follow in S4-S5. It depends on the engine, never the
+  and repository (#47 S3), permissions and player views (#47 S4); pages
+  follow in S5. It depends on the engine, never the
   other way round. Its own manifest follows in #47 S6; until then the server
   is described here.
 
@@ -115,8 +116,41 @@ objects there, and deleting a user who still owns objects fails.
 visibility, name, data, GM notes, hidden facts), `delete_object`.
 `NewObject::from_character` and `Object::character` / `set_character` convert
 between an engine `Character` and an object. The repository checks **no
-permissions** and returns objects with their secrets; `authorize()` and the
-player-view projection come in #47 S4.
+permissions** and returns objects with their secrets; `access` and `view`
+below decide what leaves the server.
+
+#### Permissions and views (#47 S4)
+
+`access::authorize(actor, action, resource)` is the one permission check. It
+is pure (no database), so the whole rule set is one test table. An `Actor` is
+a user acting in one campaign with their role there (`Actor::load` reads the
+membership; non-members get none). Resources are a campaign or an object
+(described by campaign, owner and visibility). Anything in another campaign,
+and any action on the wrong kind of resource, is denied.
+
+| Object action | GM | Owner (player) | Other player |
+|---|---|---|---|
+| `ViewOutside` (name + appearance) | yes | unless `gm_only` | only `group` |
+| `ViewSheet` (without secrets) | yes | unless `gm_only` | no |
+| `ViewSecrets` (GM notes, hidden facts) | yes | no | no |
+| `Edit` (data) | yes | unless `gm_only` | no |
+| `ManageSecrets` (notes, hidden facts, visibility, owner) | yes | no | no |
+| `Delete` | yes | no | no |
+
+On a campaign: `ListObjects` for every member (each object is still filtered),
+`CreateObject` and `ManageMembers` for the GM only.
+
+`view::view(actor, object)` is how an object leaves the server: it returns the
+most the actor may see, or `None`. Shapes (serialized untagged):
+`GmView` (everything), `SheetView` (id, campaign, kind, owner, visibility,
+name, data without hidden facts; no GM notes, no hidden-fact list, no
+timestamps) and `OutsideView` (id, kind, name, appearance). Hidden facts are
+removed **without a trace**: members are left out, array elements are left out
+and the rest close up, paths that point nowhere change nothing. A sheet with
+secrets serializes byte for byte like one that never had them (tested with a
+hidden advantage, a hidden weapon fact and GM notes). If `/name` is hidden the
+view's name is empty, so the `name` column cannot give it away; the appearance
+comes from `/appearance` in the projected data. `view::visible` filters a list.
 
 ## Dependencies
 
@@ -141,5 +175,11 @@ reproducible).
   code that edits object data must keep the paths in step (or a later step
   switches to stable ids such as item UUIDs).
 - Server: no functions to delete users or campaigns yet; nobody needs them.
-- Server: no `appearance` yet (other players see name and appearance only,
-  #47 S4); the engine `Character` has no such field.
+- Server: when a player's edit is written back, the hidden facts they never
+  saw must be kept (merge, not replace). Nothing writes player edits yet (S5
+  is read-only); whoever adds it must handle this.
+- Server: removing a hidden fact leaves the data without that key, so a
+  hidden required field (e.g. a weapon's reliability) cannot be read back
+  into an engine type from a sheet view. Views are JSON; render from that.
+- Server: players cannot create objects yet (`CreateObject` is GM only);
+  revisit with the character UI (#34).

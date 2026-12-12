@@ -1,6 +1,6 @@
 //! The server's data model: users, campaigns, memberships and the objects a
-//! campaign holds. Plain data; storage is in [`crate::repo`], permissions
-//! follow in #47 S4.
+//! campaign holds. Plain data; storage is in [`crate::repo`], permissions in
+//! [`crate::access`], what a user sees of an object in [`crate::view`].
 
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use rusted_punk::Character;
@@ -239,7 +239,7 @@ pub struct Membership {
 }
 
 /// An object as stored, secrets included. Never hand this to a player
-/// directly; the player view is a projection of it (#47 S4).
+/// directly; hand out a [`crate::view::view`] of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object {
     pub id: ObjectId,

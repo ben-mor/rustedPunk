@@ -118,6 +118,7 @@ mod tests {
         character.healing_progress = 3;
         character.current_luck = 2;
         character.damage_notes = "Streifschuss links".to_string();
+        character.appearance = "Staubiger Mantel, Narbe über dem Auge".to_string();
         character
             .attributes
             .insert(Attribute::Body, AttributeValue::new(8, 9));
@@ -197,6 +198,23 @@ mod tests {
         character.save_to_file(&path).unwrap();
 
         assert_eq!(Character::load_from_file(&path).unwrap().current_damage, 9);
+    }
+
+    #[test]
+    fn saves_without_appearance_still_load() {
+        let character = character_in_play();
+        let text = character.to_toml().unwrap();
+        let old: String = text
+            .lines()
+            .filter(|line| !line.starts_with("appearance ="))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_ne!(old, text);
+
+        let loaded = Character::from_toml(&old).unwrap();
+
+        assert_eq!(loaded.appearance, "");
+        assert_eq!(loaded.name, character.name);
     }
 
     #[test]
