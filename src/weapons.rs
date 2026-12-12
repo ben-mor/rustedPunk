@@ -220,8 +220,9 @@ impl Weapon {
 
     /// One middle-of-the-road CP2020 representative per category from
     /// issue #21 (Q27). Stats from Reference Book 5; weights are estimates.
-    /// Sling and Molotov have no RB5 entries — best-guess stats, marked
-    /// in the comment for review.
+    /// Sling and Molotov have no RB5 entries. Sling combat stats are Ben's
+    /// (PR #32 review); its availability, price and weight are estimates.
+    /// Molotov stats are a best guess until rules exist (comment says so).
     pub fn catalog() -> Vec<Weapon> {
         use Availability::*;
         use Concealability::*;
@@ -284,9 +285,9 @@ impl Weapon {
                 "RB5: HVY -2 L P 4d10 HEAT 2m radius, single use (MM)",
             ),
             Weapon::catalog_entry(
-                "Schleuder", Sling, -1, Pocket, Excellent, "1d6",
+                "Schleuder", Sling, -1, Pocket, Excellent, "2d6+3",
                 DamageType::Blunt, 1, 1, VeryReliable, 50, 1, 100,
-                "BEST GUESS (kein RB5-Eintrag): improvisierte Steinschleuder — bitte reviewen",
+                "Werte vom SL (kein RB5-Eintrag); Verfügbarkeit, Preis, Gewicht geschätzt",
             ),
             Weapon::catalog_entry(
                 "Bo-Shuriken", Shuriken, 0, Pocket, Common, "1d6",
@@ -296,7 +297,7 @@ impl Weapon {
             Weapon::catalog_entry(
                 "Molotov-Cocktail", Molotov, -1, Jacket, Excellent, "2d10",
                 DamageType::Fire, 1, 1, Unreliable, 20, 5, 900,
-                "BEST GUESS (kein RB5-Eintrag): 2d10 Feuer im 2m-Radius, brennt weiter — bitte reviewen",
+                "BEST GUESS (kein RB5-Eintrag, noch keine Regeln): 2d10 Feuer im 2m-Radius, brennt weiter",
             ),
         ]
     }
@@ -366,6 +367,22 @@ mod tests {
                 category
             );
         }
+    }
+
+    #[test]
+    fn test_sling_has_the_gm_stats() {
+        let catalog = Weapon::catalog();
+        let sling = catalog
+            .iter()
+            .find(|weapon| weapon.category == WeaponCategory::Sling)
+            .unwrap();
+        assert_eq!(sling.weapon_accuracy, -1);
+        assert_eq!(sling.concealability, Concealability::Pocket);
+        assert_eq!(sling.damage.to_string(), "2d6+3");
+        assert_eq!(sling.magazine, 1);
+        assert_eq!(sling.rate_of_fire, 1);
+        assert_eq!(sling.reliability, Reliability::VeryReliable);
+        assert_eq!(sling.range_m, 50);
     }
 
     #[test]

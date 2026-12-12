@@ -1,10 +1,9 @@
 # CP2020 RAW lifepath (classic variant, Q29).
 #
-# BEST-EFFORT TRANSCRIPTION — the core manual PDF is a scan without text
-# layer, so these tables are reconstructed from the RB5 excerpts that quote
-# them verbatim (PARENTS' FATE, CHILDHOOD) plus knowledge of the RAW tables.
-# BITTE gegen CP2020 Core p.35ff reviewen und korrigieren — this file is
-# data, editing it changes the tool without touching code.
+# Transcribed from the RB5 excerpts that quote the tables verbatim (PARENTS'
+# FATE, CHILDHOOD) plus the RAW tables; reviewed against CP2020 Core p.35ff
+# by Ben (PR #32). This file is data: editing it changes the tool without
+# touching code. Sibling relationship is rolled once, not per sibling (#44).
 
 background = ["family_ranking", "parents", "childhood", "siblings", "personality"]
 yearly = "life_event"

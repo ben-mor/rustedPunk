@@ -5,7 +5,7 @@
 # ist die KLEINSTE Stufe kodiert (cp/level); höhere Stufen klont man mit
 # with_level und skaliert die Modifier. "ENGINE-TODO" = die Regel bräuchte
 # einen Motor-Haken, den es noch nicht gibt.
-# BITTE die GUESS-Zeilen reviewen.
+# Die GUESS-Zeilen werden mit Issue #40 geklärt.
 
 # ============================= VORTEILE =============================
 
