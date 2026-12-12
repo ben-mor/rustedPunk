@@ -115,11 +115,25 @@ pub struct Weapon {
     /// Maximum shots per round; 0 for melee weapons.
     pub rate_of_fire: i32,
     pub reliability: Reliability,
-    /// Effective range in meters; melee weapons use their reach here.
-    pub range_m: i32,
     pub silencer: bool,
     pub scope: bool,
+    // Field order matters for TOML: `range` serializes as a table and must
+    // come after the scalar fields.
+    pub range: WeaponRange,
     pub item: Item,
+}
+
+/// How far a weapon reaches. Serialized like `ModifierTarget`
+/// (`{ type = "Meters", of = 50 }`), which TOML supports.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
+#[serde(tag = "type", content = "of")]
+pub enum WeaponRange {
+    /// Effective range in meters; melee weapons use their reach here.
+    Meters(i32),
+    /// Thrown with the Werfen skill: the range depends on the thrower
+    /// (RB5 quick reference: 10 m × BODY, −10 m per kg over 1). Not
+    /// calculated by the engine yet.
+    Thrown,
 }
 
 impl InventoryItem for Weapon {
@@ -189,7 +203,7 @@ impl Weapon {
         magazine: i32,
         rate_of_fire: i32,
         reliability: Reliability,
-        range_m: i32,
+        range: WeaponRange,
         price_eb: i32,
         weight_grams: i32,
         comment: &str,
@@ -212,9 +226,9 @@ impl Weapon {
             magazine,
             rate_of_fire,
             reliability,
-            range_m,
             silencer: false,
             scope: false,
+            range,
         }
     }
 
@@ -228,76 +242,77 @@ impl Weapon {
         use Concealability::*;
         use Reliability::*;
         use WeaponCategory::*;
+        use WeaponRange::*;
         vec![
             Weapon::catalog_entry(
                 "Combat Knife", Knife, 1, Jacket, Poor, "1d6+3",
-                DamageType::Slashing, 0, 0, VeryReliable, 1, 70, 400,
+                DamageType::Slashing, 0, 0, VeryReliable, Meters(1), 70, 400,
                 "RB5: MEL +1 J P 1d6+3 (PAC)",
             ),
             Weapon::catalog_entry(
                 "Club", Club, 0, LongCoat, Common, "1d6",
-                DamageType::Blunt, 0, 0, VeryReliable, 1, 2, 800,
+                DamageType::Blunt, 0, 0, VeryReliable, Meters(1), 2, 800,
                 "RB5: MEL +0 L C 1d6 (CP20)",
             ),
             Weapon::catalog_entry(
                 "Axe", Axe, -1, NoHide, Common, "2d6+3",
-                DamageType::Slashing, 0, 0, VeryReliable, 1, 20, 1500,
+                DamageType::Slashing, 0, 0, VeryReliable, Meters(1), 20, 1500,
                 "RB5: MEL -1 N C 2d6+3 (CP20)",
             ),
             Weapon::catalog_entry(
                 "Speer", Spear, 0, NoHide, Poor, "3d6",
-                DamageType::Slashing, 0, 0, VeryReliable, 2, 95, 2000,
+                DamageType::Slashing, 0, 0, VeryReliable, Meters(2), 95, 2000,
                 "RB5: Fang Tian Ji, MEL +0 N P 3d6 2m (PAC)",
             ),
             Weapon::catalog_entry(
                 "Brass Knuckles", BrassKnuckles, 0, Pocket, Common, "1d6+2",
-                DamageType::Blunt, 0, 0, VeryReliable, 1, 10, 250,
+                DamageType::Blunt, 0, 0, VeryReliable, Meters(1), 10, 250,
                 "RB5: Punch +0 P C 1d6+2 (CP20)",
             ),
             Weapon::catalog_entry(
                 "Militech Arms Avenger", Pistol, 0, Jacket, Excellent, "2d6+1",
-                DamageType::Blunt, 10, 2, VeryReliable, 50, 250, 1000,
+                DamageType::Blunt, 10, 2, VeryReliable, Meters(50), 250, 1000,
                 "RB5: P +0 J E 2d6+1 (9mm) 10/2 VR 50m (CP20)",
             ),
             Weapon::catalog_entry(
                 "Uzi Miniauto 9", Smg, 1, Jacket, Excellent, "2d6+1",
-                DamageType::Blunt, 30, 35, VeryReliable, 150, 475, 3000,
+                DamageType::Blunt, 30, 35, VeryReliable, Meters(150), 475, 3000,
                 "RB5: SMG +1 J E 2d6+1 (9mm) 30/35 VR 150m (CP20)",
             ),
             Weapon::catalog_entry(
                 "AK-47", Rifle, 0, NoHide, Excellent, "5d6",
-                DamageType::ArmorPiercing, 30, 20, VeryReliable, 400, 300, 4300,
+                DamageType::ArmorPiercing, 30, 20, VeryReliable, Meters(400), 300, 4300,
                 "RB5: RIF +0 N E 5d6 (7.62sov) 30/20 VR 400m (CP20); Technlogien-Seite",
             ),
             Weapon::catalog_entry(
                 "Ithaca Stakeout", Shotgun, -1, LongCoat, Common, "4d6",
-                DamageType::Blunt, 8, 2, Standard, 50, 200, 3200,
+                DamageType::Blunt, 8, 2, Standard, Meters(50), 200, 3200,
                 "RB5: SHT -1 L C 4d6 (12ga) 8/2 ST 50m (CP13)",
             ),
             Weapon::catalog_entry(
                 "TomKatt Hunting Bow", Bow, 0, NoHide, Common, "4d6",
-                DamageType::ArmorPiercing, 12, 1, VeryReliable, 150, 150, 1400,
+                DamageType::ArmorPiercing, 12, 1, VeryReliable, Meters(150), 150, 1400,
                 "RB5: BOW +0 N C 4d6 12/1 VR 150m (CGen)",
             ),
             Weapon::catalog_entry(
                 "LAW", RocketLauncher, -2, LongCoat, Poor, "4d10",
-                DamageType::ArmorPiercing, 1, 1, VeryReliable, 200, 300, 2500,
+                DamageType::ArmorPiercing, 1, 1, VeryReliable, Meters(200), 300, 2500,
                 "RB5: HVY -2 L P 4d10 HEAT 2m radius, single use (MM)",
             ),
             Weapon::catalog_entry(
                 "Schleuder", Sling, -1, Pocket, Excellent, "2d6+3",
-                DamageType::Blunt, 1, 1, VeryReliable, 50, 1, 100,
+                DamageType::Blunt, 1, 1, VeryReliable, Meters(50), 1, 100,
                 "Werte vom SL (kein RB5-Eintrag); Verfügbarkeit, Preis, Gewicht geschätzt",
             ),
             Weapon::catalog_entry(
                 "Bo-Shuriken", Shuriken, 0, Pocket, Common, "1d6",
-                DamageType::ArmorPiercing, 1, 1, VeryReliable, 10, 5, 50,
+                DamageType::ArmorPiercing, 1, 1, VeryReliable, Meters(10), 5, 50,
                 "RB5: MEL +0 P C 1d6 Throw (PAC)",
             ),
             Weapon::catalog_entry(
                 "Molotov-Cocktail", Molotov, -1, Jacket, Excellent, "2d10",
-                DamageType::Fire, 1, 1, Unreliable, 20, 5, 900,
-                "BEST GUESS (kein RB5-Eintrag, noch keine Regeln): 2d10 Feuer im 2m-Radius, brennt weiter",
+                DamageType::Fire, 1, 1, Unreliable, Thrown, 5, 900,
+                "BEST GUESS (kein RB5-Eintrag, noch keine Regeln, siehe #43): 2d10 Feuer im 2m-Radius, brennt weiter; Reichweite und Fertigkeit: Werfen",
             ),
         ]
     }
@@ -382,7 +397,17 @@ mod tests {
         assert_eq!(sling.magazine, 1);
         assert_eq!(sling.rate_of_fire, 1);
         assert_eq!(sling.reliability, Reliability::VeryReliable);
-        assert_eq!(sling.range_m, 50);
+        assert_eq!(sling.range, WeaponRange::Meters(50));
+    }
+
+    #[test]
+    fn test_molotov_is_thrown() {
+        let catalog = Weapon::catalog();
+        let molotov = catalog
+            .iter()
+            .find(|weapon| weapon.category == WeaponCategory::Molotov)
+            .unwrap();
+        assert_eq!(molotov.range, WeaponRange::Thrown);
     }
 
     #[test]
@@ -422,9 +447,11 @@ mod tests {
 
     #[test]
     fn test_weapon_serialization() {
-        let weapon = Weapon::catalog().remove(0);
-        let serialized = toml::to_string(&weapon).unwrap();
-        let deserialized: Weapon = toml::from_str(&serialized).unwrap();
-        assert_eq!(weapon, deserialized);
+        // every catalog entry, so both range kinds (meters, thrown) round-trip
+        for weapon in Weapon::catalog() {
+            let serialized = toml::to_string(&weapon).unwrap();
+            let deserialized: Weapon = toml::from_str(&serialized).unwrap();
+            assert_eq!(weapon, deserialized);
+        }
     }
 }
