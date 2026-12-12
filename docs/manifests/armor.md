@@ -32,7 +32,9 @@ inside `#[cfg(test)]`, not as a catalog.
 | `HollowPoint` | full | damage halved **only against hard armor** *(Q17)*; soft armor faces full damage |
 | `Slashing` | full vs hard, halved vs soft | remaining damage not halved |
 
-- If protection does not stop the hit, that zone's protection drops by 1.
+- If protection does not stop the hit, that zone's protection drops by 1, never below 0.
+  Worn-through armor (`Some(0)`) stops nothing and adds nothing; it still counts
+  as covering the zone for layering encumbrance.
 - Soft vs hard decides whether absorbed damage becomes Prellschaden
   (see [character](character.md)).
 
@@ -52,4 +54,4 @@ serde with `Armor.protection_current` keyed by `HitZone` display name via
 
 - No armor catalog (only test fixtures).
 - Zones degrade independently; there is no repair rule.
-- 5 tests.
+- 6 tests.

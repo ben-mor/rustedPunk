@@ -18,6 +18,7 @@ Applies to every component.
 - Non-negativity of `Item` quantities (`amount`, `weight_grams`, `price_eb`) is
   validated explicitly: `Item::new` panics with a message, deserialization
   fails via `#[serde(try_from = "UncheckedItem")]`.
+- Sums that can outgrow `i32` use `i64`: `Inventory::calculate_total_weight()`.
 - `effective_attribute()` clamps at 0. `take_damage` keeps the "minimum 1 real
   damage after BTM" rule.
 

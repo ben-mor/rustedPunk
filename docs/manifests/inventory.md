@@ -13,7 +13,7 @@ mixed item types.
 |---|---|
 | `trait InventoryItem` | `get_item() -> &Item`, `get_item_mut()`, `is_armor()` (default false), `as_any()`, `as_any_mut()`, `equals(&dyn InventoryItem)`. Requires `Display`. |
 | `Item { uuid, name, amount, weight_grams, price_eb, comment }` | Plain item. `Item::new(Option<Uuid>, …)`: `None` generates a v4 uuid, `Some` is for loading. Panics on negative `amount`, `weight_grams`, `price_eb`. |
-| `Inventory` | `new()`, `push(Box<dyn InventoryItem>)`, `get_item(uuid)`, `get_item_mut(uuid)`, `get_all_armor()`, `calculate_total_weight()`. |
+| `Inventory` | `new()`, `push(Box<dyn InventoryItem>)`, `get_item(uuid)`, `get_item_mut(uuid)`, `get_all_armor()`, `calculate_total_weight() -> i64`. |
 
 ## Design notes
 
@@ -23,7 +23,8 @@ mixed item types.
 - `Inventory` equality compares items via `equals`.
 - `Debug` for `Inventory` prints only the item count (trait objects).
 - `weight_grams` is the weight of one piece. Total weight sums
-  `amount × weight_grams` over all items.
+  `amount × weight_grams` over all items, in `i64`: a vehicle load such as
+  1 000 000 000 bullets at 12 g (12 000 t) does not fit in `i32` grams.
 
 ## Persistence
 
@@ -49,4 +50,4 @@ readable error.
 
 - Inventory has no way to remove an item or iterate over all items.
 - No load/save function; only serde (see [roadmap](roadmap.md)).
-- 5 tests.
+- 7 tests.

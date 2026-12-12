@@ -109,7 +109,7 @@ fn armor_test() {
             2,
             1000,
             100,
-            "A simple leather armor".to_string(),
+            "Hard armor with 20 SP".to_string(),
         ),
         ArmorStats {
             protection_max: 20,
@@ -197,7 +197,7 @@ fn skill_test() {
     skill.print()
 }
 
-// keine ahnung warum aber es geht
+/// Prints a skill list through the `Display` impl of `List`.
 fn list_test() {
     let v = List(vec![
         Skill::new("schleichen".to_string(), Attribute::Reflexes, 2, 3),

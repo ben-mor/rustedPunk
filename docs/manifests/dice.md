@@ -32,7 +32,10 @@ All randomness and the check mechanics of the house rules. Pure: no state, no IO
   2–5 embarrassing, 6–10 normal failure.
 - **Luck** is committed before the roll and modifies the first die directly:
   9 + 1 luck is a natural 10 and explodes; 1 + 1 luck is a 2 and no fumble.
-- `DiceExpr::average` uses integer halving. This matches the wiki's noise examples.
+- `DiceExpr::average` is the house rule's "mittlerer Schaden", not the
+  statistical mean: each die counts as half its sides, rounded down, plus the
+  bonus. The wiki writes the noise examples that way (`(5*(6/2))` for 5d6 = 15).
+  A d6 counts 3, a d10 5, a d3 1. Used only by the shot-noise formula.
 
 ## Design notes
 

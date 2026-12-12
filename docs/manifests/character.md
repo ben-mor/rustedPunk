@@ -48,16 +48,22 @@ component; most rules land here.
 | `roll_initiative(roller)` | 1d10 + effective REF + `initiative` tag. |
 | `hit(damage, zone, damage_type, is_gunshot, roller)` | Through worn armor, then into the body. |
 | `take_damage(damage, zone)` | Bypasses armor. |
-| `ko_check(roller)` | After real damage. |
+| `ko_check(luck, roller)` | After real damage. |
 | `crippling_check(medical_care, roller)` | Once per critical-or-worse injury, after the fight. |
-| `rest_day(healer_present)`, `complication_check(healer_present, roller)` | Healing. |
+| `rest_day(healer_present)`, `complication_check(healer_present, luck, roller)` | Healing. |
+| `permanent_body()` | Sheet BODY + advantage modifiers, never wound-reduced. For KO and complication. |
 | `wear_armor(uuid, underneath)` | Layer armor. Panics on unknown uuid or armor not worn. |
 | `spend_luck`, `start_session`, `sacrifice_luck` | Luck pool. |
 
 ## Rules encoded
 
-**Every check** deducts committed luck (also on auto-success), consumes
-`pending_roll_malus`, and errors without rolling if the luck pool is too small.
+**Every player check** (skill, attribute, melee, dodge, martial arts, ranged) goes
+through one private helper, `roll_check`: it deducts committed luck (also on
+auto-success), consumes `pending_roll_malus`, and errors without rolling if the
+luck pool is too small. The KO check and the complication check also take
+committed luck (same deduction), but don't go through `roll_check`: the pending
+malus hinders active decisions, not the body's reaction, so it never applies to
+them *(Q35)*.
 
 **Luck has three levels.** Starting base (`AttributeValue.base`, never
 changes). Current base (`AttributeValue.actual`, reducible by `sacrifice_luck`
@@ -78,15 +84,20 @@ capped at current base. Example: base 9, 1 left → +5 → 6.
   `converted = btm.min(damage - 1)`.
 - Prellschaden scale (`current_bruise`, capacity 5): every full scale converts to
   1 real damage and requires a KO check. A hit that causes *only* Prellschaden
-  sets `pending_roll_malus` instead.
+  sets `pending_roll_malus` instead. `rest_day` clears both the scale and the
+  pending malus *(Q35)*.
 - Crippling: 8+ real damage in one zone, measured **before** head doubling.
   Head/Chest/Vitals → instant death (`current_damage = 100`). Other zones → at
   least Mortal 0 (`current_damage` raised to 13). Fire never cripples.
 - Head hits double damage afterwards.
 - Real damage sets `ko_check_required`.
 
-**KO check** *(Q21)*: BODY (sheet + advantage modifiers, **not** wound-thirded)
-− the wound state's stun malus, against 10. Failure = out of the fight, may
+**KO check** *(Q21, Q35)*: `permanent_body()` − the wound state's stun malus,
+against 10. Reason: adrenaline keeps a fighter at their personal maximum; the
+wound penalty must not feed back into "do you go down". `permanent_body()` is
+`AttributeValue.actual` (the creation value plus permanent changes such as
+cyberware or lifepath events) plus advantage modifiers; current damage never
+reduces it. Naming of `base`/`actual` is Q36. Failure = out of the fight, may
 retry each round. Critical failure = GM decides.
 
 **Crippling roll** *(Q22)*: per-mille roll. 5 % without medical care, 0.5 % with;
@@ -94,12 +105,15 @@ Schnelle Heilung 1 % / 0.1 %. "Crippled" has no mechanical meaning; the GM decid
 
 **Healing** *(Q18)*: `rest_day` heals 1/day with a healer, 1 per two days without
 (progress counted in quarter-days). Schnelle Heilung doubles, Langsame Heilung
-halves. `complication_check`: morning-after BODY vs 10 + current damage; `None`
-with a healer.
+halves (wording of Langsame Heilung: Q37). `complication_check` *(Q35)*: one roll per day the morning after, for
+all current damage: `permanent_body()` vs 10 + current damage, no wound
+reduction and no stun malus (it measures how the body handles hardship). Worse
+wounds only raise the target. `Ok(None)` with a healer.
 
 **Encumbrance** is the implemented table (it is the house rule; the wiki does not
 have it). Reflexes lose inventory + armor encumbrance, Move loses inventory
-encumbrance only. Integer math: `weight * 10 / capacity`.
+encumbrance only. Integer math in `i64`: `weight * 10 / capacity`. BODY 0 means
+no capacity: any load gives the maximum malus (−8), no load gives 0.
 
 ## Design notes
 
@@ -122,5 +136,5 @@ function exists yet (see [roadmap](roadmap.md)).
 - Aging rules for characters older than 28 are unwritten (#22).
 - Situational advantage tags (`hören`, …) are not applied automatically; callers
   use `modifier_for_tag`.
-- 50 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
+- 59 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
   would be the first refactor if it grows.

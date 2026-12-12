@@ -267,10 +267,13 @@ fn resolve_table(
 
 /// Rolls the one-time background tables (family, childhood, personality …).
 pub fn roll_background(variant: LifepathVariant, roller: &mut dyn DieRoller) -> Vec<LifepathEvent> {
-    let data = lifepath_data(variant);
+    background_events(&lifepath_data(variant), roller)
+}
+
+fn background_events(data: &LifepathData, roller: &mut dyn DieRoller) -> Vec<LifepathEvent> {
     let mut events = Vec::new();
     for table_name in &data.background {
-        resolve_table(&data, table_name, 0, roller, &mut events, 0);
+        resolve_table(data, table_name, 0, roller, &mut events, 0);
     }
     events
 }
@@ -281,10 +284,13 @@ pub fn roll_life_events(
     age: i32,
     roller: &mut dyn DieRoller,
 ) -> Vec<LifepathEvent> {
-    let data = lifepath_data(variant);
+    life_events(&lifepath_data(variant), age, roller)
+}
+
+fn life_events(data: &LifepathData, age: i32, roller: &mut dyn DieRoller) -> Vec<LifepathEvent> {
     let mut events = Vec::new();
     for year in 16..=age {
-        resolve_table(&data, &data.yearly, year, roller, &mut events, 0);
+        resolve_table(data, &data.yearly, year, roller, &mut events, 0);
     }
     events
 }
@@ -353,6 +359,7 @@ pub fn generate_nsc(
 mod tests {
     use super::*;
     use crate::advantages::{Advantage, ModifierTarget};
+    use crate::character::AttributeValue;
     use crate::dice::{RandomRoller, SequenceRoller};
 
     fn valid_character() -> Character {
@@ -382,7 +389,7 @@ mod tests {
 
     #[test]
     fn test_validate_attributes_rejects_violations() {
-        // INT 4 (< 5) and a 10: two errors plus whatever the sum says
+        // INT 4 (< 5) and a BODY of 10; the sum is still 60
         let character = Character::new(
             "K".to_string(),
             "R".to_string(),
@@ -400,8 +407,25 @@ mod tests {
             },
         );
         let errors = validate_attributes(&character).unwrap_err();
-        assert!(errors.iter().any(|error| error.contains("Intelligence")));
-        assert!(errors.iter().any(|error| error.contains("outside 2..=9")));
+        assert_eq!(
+            errors,
+            vec![
+                "Body: base value 10 outside 2..=9 (10 is not allowed at creation)".to_string(),
+                "Intelligence must be at least 5".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_validate_attributes_rejects_wrong_total() {
+        let mut character = valid_character();
+        character
+            .attributes
+            .insert(Attribute::Luck, AttributeValue::new(7, 7));
+        assert_eq!(
+            validate_attributes(&character),
+            Err(vec!["attribute points must total 60, got 61".to_string()])
+        );
     }
 
     #[test]
@@ -436,7 +460,19 @@ mod tests {
         let skills = vec![skill("a", 8), skill("b", 7), skill("c", 6), skill("d", 6)];
         assert!(validate_skill_caps(&skills).is_ok());
         let too_many = vec![skill("a", 8), skill("b", 8)];
-        assert!(validate_skill_caps(&too_many).is_err());
+        assert_eq!(
+            validate_skill_caps(&too_many),
+            Err("only one skill at 8 allowed, found 2".to_string())
+        );
+    }
+
+    #[test]
+    fn test_skill_caps_reject_level_above_eight() {
+        let skills = vec![skill("Pistole", 9)];
+        assert_eq!(
+            validate_skill_caps(&skills),
+            Err("'Pistole' has level 9: above 8 is not allowed at creation".to_string())
+        );
     }
 
     #[test]
@@ -480,6 +516,28 @@ mod tests {
     }
 
     #[test]
+    fn test_skill_budget_rejects_overspending() {
+        let mut character = valid_character(); // pool 61
+        character.skills.push(skill("Pistole", 8)); // 36
+        character.skills.push(skill("Fahren", 6)); // 21
+        character.advantages.push(Advantage::new(
+            "Lesen und Schreiben".to_string(),
+            AdvantageKind::Advantage,
+            10,
+            String::new(),
+        ));
+        // 36 + 21 + 10 = 67 > 61
+        assert_eq!(
+            validate_skill_budget(&character),
+            Err(
+                "skill budget exceeded: 67 spent (skills 57 + advantages 10), pool is 61"
+                    .to_string()
+            )
+        );
+        assert!(validate_character(&character).is_err());
+    }
+
+    #[test]
     fn test_starting_money() {
         let mut character = valid_character();
         character.skills.push(skill("Basic Tech", 6));
@@ -507,26 +565,205 @@ mod tests {
         assert!(starting_money(&character, &["Basic Tech", "Nope", "Schweißen"]).is_err());
     }
 
-    #[test]
-    fn test_lifepath_data_parses_and_resolves() {
-        for variant in [LifepathVariant::Classic, LifepathVariant::Desaster] {
-            let mut roller = RandomRoller;
-            let background = roll_background(variant, &mut roller);
-            assert!(!background.is_empty());
-            // three years -> at least three events (subtables add more)
-            let events = roll_life_events(variant, 18, &mut roller);
-            assert!(events.len() >= 3);
-            assert!(events.iter().any(|event| event.age == 16));
+    /// Small fixed table set for testing the rolling logic. The real files
+    /// are meant to be edited, so the logic tests must not depend on them;
+    /// their structure is checked by `test_lifepath_tables_are_complete_and_connected`.
+    const TEST_LIFEPATH: &str = r#"
+        background = ["family", "mood"]
+        yearly = "year"
+
+        [tables.family]
+        title = "Family"
+        entries = [
+            { min = 1, max = 5, text = "small" },
+            { min = 6, max = 10, text = "large", goto = "siblings" },
+        ]
+
+        [tables.siblings]
+        title = "Siblings"
+        entries = [ { min = 1, max = 10, text = "some" } ]
+
+        [tables.mood]
+        title = "Mood"
+        entries = [ { min = 1, max = 10, text = "grumpy" } ]
+
+        [tables.year]
+        title = "Year"
+        entries = [
+            { min = 1, max = 5, text = "quiet" },
+            { min = 6, max = 10, text = "trouble", goto = "trouble" },
+        ]
+
+        [tables.trouble]
+        title = "Trouble"
+        entries = [ { min = 1, max = 10, text = "a feud" } ]
+    "#;
+
+    fn test_lifepath() -> LifepathData {
+        toml::from_str(TEST_LIFEPATH).unwrap()
+    }
+
+    fn event(age: i32, table: &str, text: &str) -> LifepathEvent {
+        LifepathEvent {
+            age,
+            table: table.to_string(),
+            text: text.to_string(),
         }
     }
 
     #[test]
-    fn test_lifepath_is_deterministic_with_scripted_dice() {
-        // year 16: master roll 9 -> "Nothing happened" (no subtable)
-        let mut roller = SequenceRoller::new(vec![9]);
-        let events = roll_life_events(LifepathVariant::Classic, 16, &mut roller);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].age, 16);
+    fn test_background_rolls_each_table_in_order_and_follows_goto() {
+        // family 7 -> "large", goto siblings (roll 2), then mood (roll 4)
+        let mut roller = SequenceRoller::new(vec![7, 2, 4]);
+        assert_eq!(
+            background_events(&test_lifepath(), &mut roller),
+            vec![
+                event(0, "Family", "large"),
+                event(0, "Siblings", "some"),
+                event(0, "Mood", "grumpy"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_life_events_roll_once_per_year_above_fifteen() {
+        // age 18: years 16, 17, 18. 17 gets "trouble" and its follow-up.
+        let mut roller = SequenceRoller::new(vec![3, 9, 1, 5]);
+        assert_eq!(
+            life_events(&test_lifepath(), 18, &mut roller),
+            vec![
+                event(16, "Year", "quiet"),
+                event(17, "Year", "trouble"),
+                event(17, "Trouble", "a feud"),
+                event(18, "Year", "quiet"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_no_life_events_at_fifteen_or_younger() {
+        let mut roller = SequenceRoller::new(vec![]);
+        assert!(life_events(&test_lifepath(), 15, &mut roller).is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "lifepath table loop detected")]
+    fn test_goto_loop_is_stopped() {
+        let mut data = test_lifepath();
+        data.tables.get_mut("trouble").unwrap().entries[0].goto = Some("year".to_string());
+        // year -> trouble -> year -> ... until the depth limit
+        let mut roller = SequenceRoller::new(vec![9; 20]);
+        life_events(&data, 16, &mut roller);
+    }
+
+    /// Checks the structure of every lifepath file without rolling dice:
+    /// - every entry point (background tables, yearly table) exists,
+    /// - every d10 result 1..=10 matches exactly one entry of each table,
+    ///   so no entry is unreachable and no roll falls into a gap,
+    /// - every `goto` names an existing table,
+    /// - every table is reachable from an entry point,
+    /// - no `goto` chain loops.
+    #[test]
+    fn test_lifepath_tables_are_complete_and_connected() {
+        for variant in [LifepathVariant::Classic, LifepathVariant::Desaster] {
+            let data = lifepath_data(variant);
+            let entry_points: Vec<&str> = data
+                .background
+                .iter()
+                .chain(std::iter::once(&data.yearly))
+                .map(String::as_str)
+                .collect();
+            for name in &entry_points {
+                assert!(
+                    data.tables.contains_key(*name),
+                    "{:?}: entry table '{}' missing",
+                    variant,
+                    name
+                );
+            }
+            for (name, table) in &data.tables {
+                check_table_entries(variant, name, table, &data);
+            }
+
+            let mut reached = std::collections::BTreeSet::new();
+            for name in &entry_points {
+                walk_lifepath(&data, name, &mut Vec::new(), &mut reached);
+            }
+            let unreachable: Vec<&String> = data
+                .tables
+                .keys()
+                .filter(|name| !reached.contains(name.as_str()))
+                .collect();
+            assert!(
+                unreachable.is_empty(),
+                "{:?}: tables never reached: {:?}",
+                variant,
+                unreachable
+            );
+        }
+    }
+
+    fn check_table_entries(
+        variant: LifepathVariant,
+        name: &str,
+        table: &LifepathTable,
+        data: &LifepathData,
+    ) {
+        for entry in &table.entries {
+            assert!(
+                1 <= entry.min && entry.min <= entry.max && entry.max <= 10,
+                "{:?}: table '{}' entry '{}' has range {}..={}, which a d10 can't hit",
+                variant,
+                name,
+                entry.text,
+                entry.min,
+                entry.max
+            );
+            if let Some(next) = &entry.goto {
+                assert!(
+                    data.tables.contains_key(next),
+                    "{:?}: table '{}' entry '{}' points to missing table '{}'",
+                    variant,
+                    name,
+                    entry.text,
+                    next
+                );
+            }
+        }
+        for roll in 1..=10 {
+            let matches = table
+                .entries
+                .iter()
+                .filter(|entry| (entry.min..=entry.max).contains(&roll))
+                .count();
+            assert_eq!(
+                matches, 1,
+                "{:?}: table '{}' roll {} matches {} entries",
+                variant, name, roll, matches
+            );
+        }
+    }
+
+    fn walk_lifepath<'a>(
+        data: &'a LifepathData,
+        name: &'a str,
+        path: &mut Vec<&'a str>,
+        reached: &mut std::collections::BTreeSet<&'a str>,
+    ) {
+        assert!(
+            !path.contains(&name),
+            "goto loop: {} -> {}",
+            path.join(" -> "),
+            name
+        );
+        reached.insert(name);
+        path.push(name);
+        for entry in &data.tables[name].entries {
+            if let Some(next) = &entry.goto {
+                walk_lifepath(data, next, path, reached);
+            }
+        }
+        path.pop();
     }
 
     #[test]

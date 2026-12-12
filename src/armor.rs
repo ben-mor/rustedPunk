@@ -187,6 +187,14 @@ impl Armor {
         }
     }
 
+    /// A penetrating hit wears the zone down by 1. Protection never drops
+    /// below 0: worn-through armor stops nothing, but adds nothing either.
+    fn wear_down(&mut self, zone: HitZone) {
+        if let Some(protection) = self.protection_current.get_mut(&zone) {
+            *protection = (*protection - 1).max(0);
+        }
+    }
+
     /// Armor-piercing weapons halve the effective protection of the armor.
     /// Any remaining damage is halved at the end.
     /// This function also reduces the armor's durability by 1, IF the armor has been penetrated.
@@ -199,8 +207,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = protection;
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
             *remaining_damage = (*remaining_damage + 1) / 2;
         }
@@ -218,8 +225,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = self.protection_current[&zone];
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
         }
         absorbed_damage
@@ -242,8 +248,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = self.protection_current[&zone];
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
         }
         absorbed_damage
@@ -265,8 +270,7 @@ impl Armor {
             *remaining_damage = 0;
         } else {
             absorbed_damage = protection;
-            self.protection_current
-                .insert(zone, self.protection_current[&zone] - 1);
+            self.wear_down(zone);
             *remaining_damage -= absorbed_damage;
         }
         absorbed_damage
@@ -534,6 +538,41 @@ pub mod tests {
         assert_eq!(damage_result.remaining_damage, 1000);
         assert_eq!(damage_result.absorbed_damage, 0);
         assert_eq!(armor.protection_current.get(&HitZone::Chest), Some(&10));
+    }
+
+    #[test]
+    fn test_worn_through_armor_stops_nothing_and_adds_nothing() {
+        let mut armor = braces(); // soft, 10 SP on both arms
+        for _ in 0..10 {
+            armor.hit(20, HitZone::LeftArm, DamageType::Blunt);
+        }
+        assert_eq!(armor.protection_current.get(&HitZone::LeftArm), Some(&0));
+        for damage_type in [
+            DamageType::Blunt,
+            DamageType::ArmorPiercing,
+            DamageType::HollowPoint,
+            DamageType::Slashing,
+            DamageType::Fire,
+        ] {
+            let result = armor.hit(20, HitZone::LeftArm, damage_type);
+            let expected_remaining = if damage_type == DamageType::ArmorPiercing {
+                10 // AP halves what gets through
+            } else {
+                20
+            };
+            assert_eq!(
+                result,
+                DamageResult {
+                    remaining_damage: expected_remaining,
+                    absorbed_damage: 0,
+                },
+                "{:?}",
+                damage_type
+            );
+            assert_eq!(armor.protection_current.get(&HitZone::LeftArm), Some(&0));
+        }
+        // the other arm is untouched
+        assert_eq!(armor.protection_current.get(&HitZone::RightArm), Some(&10));
     }
 
     fn test_armor_hit(

@@ -64,10 +64,16 @@ entries = [ { min = 1, max = 6, text = "...", goto = "optional_table" } ]
 - `lifepath_desaster.toml`: starts as a copy of classic. Meant to be edited into
   the post-apocalyptic setting (e.g. "Konzern" → "Dom").
 - Both are embedded with `include_str!`; invalid data panics at first use.
+- `test_lifepath_tables_are_complete_and_connected` checks both files without
+  rolling: every d10 result hits exactly one entry per table, every `goto` exists,
+  every table is reachable, no `goto` loops. Run `cargo test` after editing a file.
+- The rolling logic (table order, `goto`, one event roll per year) is tested
+  against a small table set inside the tests, never against these files: their
+  content is meant to change.
 
 ## Known gaps
 
 - Aging rules (#22).
 - Classic lifepath transcription is unreviewed (review item for PR #32).
 - The desaster variant is still identical to classic.
-- 12 tests.
+- 18 tests.
