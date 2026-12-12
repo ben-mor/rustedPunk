@@ -1,11 +1,16 @@
 # cli
 
-**Code:** `src/main.rs` (binary), `src/lib.rs` (library) · **Package:** `rusted-punk` · **Depends on:** everything.
+**Code:** `src/main.rs` (binary), `src/lib.rs` (library), `server/` · **Packages:** `rusted-punk`, `rusted-punk-server` · **Depends on:** everything.
 
 ## Purpose
 
-The project is a Rust **library** (the rules engine) plus a small **binary**. There
-is no server and no UI yet; the web app is milestone M7, EPIC #33.
+The project is a Cargo **workspace**:
+
+- `rusted-punk` (repo root, edition 2018): the rules engine as a **library**, plus
+  a small demo **binary**.
+- `rusted-punk-server` (`server/`, edition 2021): the web app, milestone M7
+  (EPIC #33, #47). For now only a placeholder `main`; axum, config and SQLite
+  follow in #47 S2. It depends on the engine, never the other way round.
 
 `lib.rs` contains only `mod` declarations and `pub use` re-exports. Add a new
 public type there or consumers cannot reach it.
@@ -15,10 +20,10 @@ public type there or consumers cannot reach it.
 Requires a Rust toolchain (edition 2018, tested with cargo 1.91).
 
 ```bash
-cargo build
-cargo test          # 133 tests, no network needed
-cargo fmt --check
-cargo clippy --all-targets
+cargo build --workspace
+cargo test --workspace          # 138 tests, no network needed
+cargo fmt --all --check
+cargo clippy --all-targets --workspace
 ```
 
 ### Demo
@@ -46,11 +51,13 @@ cargo run -- chargen --desaster Rex Nomad 27
 
 ## Dependencies
 
-`uuid`, `serde`, `serde_with`, `toml`, `rand`; dev: `tempfile`. `Cargo.lock` is
-git-ignored although this crate has a binary; commit it if reproducible builds matter.
+Engine: `uuid`, `serde`, `serde_with`, `toml`, `rand`; dev: `tempfile`.
+`Cargo.lock` is committed (the workspace builds binaries, so builds should be
+reproducible).
 
 ## Known gaps
 
 - Argument parsing is positional and hand-rolled; no `--help`.
-- No command loads or saves a character. Persistence is serde only.
+- No command loads or saves a character; the library can (`Character::load_from_file`,
+  `save_to_file`, see [character](character.md)).
 - The demo functions are not tests; they print and assert nothing.

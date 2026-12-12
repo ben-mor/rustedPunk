@@ -1,6 +1,6 @@
 # character
 
-**Code:** `src/character.rs` · **Depends on:** dice, health, advantages, melee, inventory, armor, weapons · **Used by:** chargen, cli.
+**Code:** `src/character.rs` · **Depends on:** dice, health, advantages, melee, inventory, armor, weapons · **Used by:** chargen, cli, persistence.
 
 ## Purpose
 
@@ -134,8 +134,19 @@ no capacity: any load gives the maximum malus (−8), no load gives 0.
 
 ## Persistence
 
-`Character` derives serde. Attributes are keyed by `Display` name. No file load/save
-function exists yet (part of #47).
+`Character` derives serde. Attributes are keyed by `Display` name.
+
+Load and save as TOML live in `src/persistence.rs` (the only file in the library
+that does IO):
+
+| Method | What it does |
+|---|---|
+| `to_toml()` / `Character::from_toml(&str)` | String round trip. |
+| `save_to_file(path)` / `Character::load_from_file(path)` | File round trip; `save_to_file` replaces an existing file. |
+
+All four return `Result<_, PersistenceError>` with the variants `Io`, `Parse`
+and `Serialize`. The file format is plain serde TOML of `Character` (inventory
+format: see [inventory](inventory.md)); it carries no version number yet.
 
 ## Known gaps
 

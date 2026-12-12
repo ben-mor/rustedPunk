@@ -9,7 +9,7 @@ manifest disagree, fix whichever is wrong in the same change.
 | Manifest | Code | Role |
 |---|---|---|
 | [dice](dice.md) | `src/dice.rs` | Roller trait, dice expressions, skill checks |
-| [character](character.md) | `src/character.rs` | Character sheet, attributes, damage, luck, checks |
+| [character](character.md) | `src/character.rs`, `src/persistence.rs` | Character sheet, attributes, damage, luck, checks, TOML load/save |
 | [health](health.md) | `src/health.rs` | Wound states and their penalties |
 | [advantages](advantages.md) | `src/advantages.rs`, `data/advantages.toml` | Dis-/advantages and the modifier system |
 | [inventory](inventory.md) | `src/inventory.rs` | Inventory, `Item`, `InventoryItem` trait, persistence |
@@ -17,7 +17,7 @@ manifest disagree, fix whichever is wrong in the same change.
 | [weapons](weapons.md) | `src/weapons.rs` | Weapons, catalog, fire modes, noise |
 | [melee](melee.md) | `src/melee.rs` | Melee classes, martial arts, DAM |
 | [chargen](chargen.md) | `src/chargen.rs`, `data/lifepath_*.toml` | Creation rules, lifepath, NSC generation |
-| [cli](cli.md) | `src/main.rs`, `src/lib.rs` | Binary and library surface |
+| [cli](cli.md) | `src/main.rs`, `src/lib.rs`, `server/` | Binary, library surface, workspace |
 | [rules-sources](rules-sources.md) | `docs/rules/`, `tools/fandom.py` | Where the rules come from, wiki sync |
 | [campaign](campaign.md) | *(planned, M8)* | Workshop trading |
 
@@ -35,8 +35,12 @@ dice  <-  health  <-  character  ->  inventory  <-  armor, weapons
 ```
 
 `dice`, `health`, `advantages` and `melee` hold pure rules. `character` ties
-them together. Nothing in the library does IO; randomness always arrives
-through the `DieRoller` trait.
+them together. The only IO in the library is `persistence` (load/save a
+`Character` as a TOML file); randomness always arrives through the `DieRoller`
+trait.
+
+The web server (`server/`, package `rusted-punk-server`, M7 #47) depends on
+the library, never the other way round.
 
 ## Manifest layout
 

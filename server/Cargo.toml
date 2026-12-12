@@ -1,0 +1,9 @@
+[package]
+name = "rusted-punk-server"
+version = "0.1.0"
+edition = "2021"
+description = "Web server for the rusted-punk rules engine (M7, #47)"
+publish = false
+
+[dependencies]
+rusted-punk = { path = ".." }

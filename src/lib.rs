@@ -6,6 +6,7 @@ mod dice;
 mod health;
 mod inventory;
 mod melee;
+mod persistence;
 mod weapons;
 
 pub use self::advantages::{
@@ -32,6 +33,7 @@ pub use self::melee::{
     dam_for_body, MartialArtsAction, MartialArtsStyle, MeleeClass, MELEE_GENERAL_CAP,
     SKILL_MELEE_GENERAL,
 };
+pub use self::persistence::PersistenceError;
 pub use self::weapons::{
     autofire_attack_modifier, autofire_hits, burst_hits, shot_noise_bonus, Availability,
     Concealability, DamageType, Reliability, Weapon, WeaponCategory, BURST_ATTACK_BONUS,

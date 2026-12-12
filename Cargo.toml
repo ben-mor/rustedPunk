@@ -13,3 +13,7 @@ rand = "0.10.2"
 
 [dev-dependencies]
 tempfile = "3.1.0"
+
+[workspace]
+members = [".", "server"]
+resolver = "2"
