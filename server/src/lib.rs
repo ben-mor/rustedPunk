@@ -4,6 +4,8 @@
 pub mod app;
 pub mod config;
 pub mod db;
+pub mod model;
+pub mod repo;
 
 pub use app::{router, serve, AppState};
 pub use config::Config;

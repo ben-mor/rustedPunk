@@ -15,10 +15,16 @@ pub struct Migration {
 
 /// All migrations, oldest first. Only ever append; never edit one that has
 /// reached `main`.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "0001_init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        name: "0001_init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        name: "0002_data_model",
+        sql: include_str!("../migrations/0002_data_model.sql"),
+    },
+];
 
 #[derive(Debug)]
 pub enum DbError {
@@ -154,7 +160,15 @@ mod tests {
     fn in_memory_db_is_fully_migrated() {
         let conn = open_in_memory().unwrap();
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as u32);
-        assert!(table_exists(&conn, "server_meta"));
+        for table in [
+            "server_meta",
+            "users",
+            "campaigns",
+            "memberships",
+            "objects",
+        ] {
+            assert!(table_exists(&conn, table), "{table}");
+        }
     }
 
     #[test]
