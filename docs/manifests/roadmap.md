@@ -19,8 +19,7 @@ Status as of 2026-07-10, branch `m4-m6` (PR #32, open).
 | M8 | Campaign tools | — | planned, no decisions blocking | [campaign](campaign.md) |
 | — | Aging rules for characters over 28 | #22 | backlog, rules never written | [chargen](chargen.md) |
 
-PR #32 closes #9, #15 and #21 when merged. Issues #13 and #19 are still open on
-GitHub although their work (PR #28) is merged; they can be closed.
+PR #32 closes #9, #15 and #21 when merged.
 
 **Review focus for PR #32:** `data/lifepath_classic.toml` (transcription from a
 text-less scan), the `GUESS` lines in `data/advantages.toml`, Sling and Molotov stats.
