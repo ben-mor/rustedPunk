@@ -454,8 +454,7 @@ mod tests {
             .unwrap()
             .clone();
         ak.silencer = true;
-        // 45 / 2 = 22 (integer division). The wiki says 23 (rounds up);
-        // open question Q33.
+        // floor(45 / 2) = 22, as the wiki's formula and example
         assert_eq!(shot_noise_bonus(&ak, 0, 0, 0, 0), 22);
         // modifiers apply after halving
         assert_eq!(shot_noise_bonus(&ak, 1, 50, 1, 0), 22 + 2 - 2 - 2);

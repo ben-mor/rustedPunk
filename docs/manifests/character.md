@@ -105,7 +105,8 @@ Schnelle Heilung 1 % / 0.1 %. "Crippled" has no mechanical meaning; the GM decid
 
 **Healing** *(Q18)*: `rest_day` heals 1/day with a healer, 1 per two days without
 (progress counted in quarter-days). Schnelle Heilung doubles, Langsame Heilung
-halves (wording of Langsame Heilung: Q37). `complication_check` *(Q35)*: one roll per day the morning after, for
+halves *(Q37: no healing roll; the wiki text was corrected)*. Healing drugs
+("Heildrogen wirken normal") are not modeled yet. `complication_check` *(Q35)*: one roll per day the morning after, for
 all current damage: `permanent_body()` vs 10 + current damage, no wound
 reduction and no stun malus (it measures how the body handles hardship). Worse
 wounds only raise the target. `Ok(None)` with a healer.

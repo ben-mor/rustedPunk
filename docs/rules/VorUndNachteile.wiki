@@ -141,7 +141,7 @@ Der Charakter ist 120 cm oder kleiner. Er kann sich nicht in einer Gruppe verste
 Kleine Menschen haben nur einen Faktor von 2 für ihren RUN (statt 3 für normale), das wirkt sich dann entsprechend auf auch den LEAP aus.
 
 ==== Langsame Heilung 5 CP ====
-Der Charakter heilt (Verletzungen) nur mit halber Rate. d.H. er würfelt nur alle zwei Tage ob er heilt. Heildrogen etc. wirken normal.
+Der Charakter heilt (Verletzungen) nur mit halber Rate. d.H. er heilt nur alle zwei Tage. Heildrogen etc. wirken normal.
 
 ====Lebensmüde 15 CP====
 Der Charakter hat keine Wertschätzung für das eigene Wohlergehen. Er wird keine Deckung suchen oder einem Kampf aus dem Weg gehen. Um gegen diese Grundeinstellung zu handeln muss ihm ein INT Wurf gegen 15 gelingen.
