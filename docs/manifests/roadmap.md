@@ -18,6 +18,8 @@ Status as of 2026-07-10, branch `m4-m6` (PR #32, open).
 | M7 | Web frontend | EPIC #33 | **on hold**, hosting/auth undecided (Q31) | — |
 | M8 | Campaign tools | — | planned, no decisions blocking | [campaign](campaign.md) |
 | — | Aging rules for characters over 28 | #22 | backlog, rules never written | [chargen](chargen.md) |
+| — | Situational dis-/advantage tags in rolls | #40 | backlog | [advantages](advantages.md) |
+| — | Training: raise skills and attributes with CP | #41 | backlog, attribute cost rule open | [character](character.md), [chargen](chargen.md) |
 
 PR #32 closes #9, #15 and #21 when merged.
 
@@ -59,6 +61,8 @@ Workshop token trading, see [campaign](campaign.md). No XP tracking.
 ## Engine gaps collected from the manifests
 
 - `ENGINE-TODO` rules in the advantage catalog (half-Prellschaden, RUN factor, Pech, Bluter).
+- Situational advantage tags are not applied to rolls (#40).
+- No skill or attribute raises in play (#41).
 - Aiming and precision modifiers, quick-draw, multiple-action penalty.
 - Armor catalog and repair.
 - Aging rules (#22).

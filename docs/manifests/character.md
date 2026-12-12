@@ -141,6 +141,7 @@ function exists yet (see [roadmap](roadmap.md)).
 
 - Aging rules for characters older than 28 are unwritten (#22).
 - Situational advantage tags (`hören`, …) are not applied automatically; callers
-  use `modifier_for_tag`.
+  use `modifier_for_tag` (#40).
+- No function raises a skill or attribute in play (#41); edit `permanent` by hand.
 - 61 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
   would be the first refactor if it grows.

@@ -37,8 +37,8 @@ Character creation rules as validators, the lifepath tables, and random NSC gene
   The last 100 eb can be converted to cigarettes/ammo (the real currency in play); not modeled.
 - **Higher education** (15 CP) gates academic skills; reading/writing is a 5/10
   CP advantage. Not enforced by code.
-- **In-play skill raises** *(Q32)*: target level × 10 CP (7→8 = 80 CP). Not implemented;
-  recorded here for the character-maintenance UI.
+- **In-play skill raises** *(Q32)*: target level × 10 CP (7→8 = 80 CP). Not
+  implemented; skill and attribute training is issue #41.
 - **Lifepath** *(Q29)*: data-driven d10 tables. Background (family, childhood,
   personality) once, then a yearly event roll for each year over 15. Entries can
   `goto` another table (loops abort at depth 10). RAW lifepath, interpreted into
