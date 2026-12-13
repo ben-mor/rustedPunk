@@ -2,13 +2,14 @@
 <p>Nothing.</p>
 {% else %}
 <table>
-<tr><th>Month</th><th>Where</th><th>What</th><th>Known since</th></tr>
+<tr><th>Month</th><th>Where</th><th>What</th><th>Known since</th><th>Newsworthiness left</th></tr>
 {% for e in entries %}
 <tr>
   <td>{{ e.known.month }}</td>
   <td>{{ e.origin_name }}</td>
   <td>{{ e.known.text }}</td>
   <td>{{ e.known.since }}, {{ e.how }}</td>
+  <td>{{ e.known.left }} of {{ e.known.newsworthiness }}{% if e.known.left == 0 %} (goes no further){% endif %}</td>
 </tr>
 {% endfor %}
 </table>

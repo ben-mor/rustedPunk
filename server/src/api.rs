@@ -10,7 +10,9 @@
 //! - News tracker (#35, GM only), under `/api/campaigns/{campaign}/news`:
 //!   `GET` everything; `GET lines`; `GET places/{place}?month=YYYY-MM` (what
 //!   people there know, and carriers present); `POST events` `{place, month,
-//!   text}`; `DELETE events/{id}`; `GET events/{id}/spread`; `PUT links`
+//!   text, newsworthiness}` (`newsworthiness` optional, 5); `PATCH
+//!   events/{id}` `{newsworthiness}`; `DELETE events/{id}`; `GET
+//!   events/{id}/spread` (with what is left of the newsworthiness); `PUT links`
 //!   `{a, b, delay_months, km, travel_days}`; `DELETE links/{a}/{b}`; `POST
 //!   trains` `{carrier, line, from, to, arrive}`.
 //! - Places and connections (#35 follow-up), same prefix: `POST places`
@@ -121,7 +123,7 @@ fn news_routes() -> Router<AppState> {
         )
         .route(
             "/api/campaigns/{campaign}/news/events/{event}",
-            delete(news_delete_event),
+            delete(news_delete_event).patch(news_update_event),
         )
         .route(
             "/api/campaigns/{campaign}/news/events/{event}/spread",
@@ -223,6 +225,16 @@ async fn news_add_event(
         news_service::add_event(conn, actor, &new)
     })?;
     Ok((StatusCode::CREATED, event))
+}
+
+async fn news_update_event(
+    State(state): State<AppState>,
+    Path((campaign, event)): Path<(CampaignId, news::EventId)>,
+    Json(change): Json<news_service::EventChange>,
+) -> ApiResult<news::Event> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::update_event(conn, actor, event, &change)
+    })
 }
 
 async fn news_delete_event(

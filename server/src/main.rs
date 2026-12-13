@@ -31,7 +31,14 @@ const USAGE: &str = "usage: rusted-punk-server            start the server (loca
                                        [--days DAYS]
                                        connect two places or change the connection
                                        (what is not given stays as it was)
-       rusted-punk-server news disconnect PLACE PLACE";
+       rusted-punk-server news disconnect PLACE PLACE
+       rusted-punk-server news events [PLACE]
+                                       list the events (of PLACE) with their
+                                       numbers and newsworthiness
+       rusted-punk-server news event add PLACE YYYY-MM TEXT [--worth N]
+       rusted-punk-server news event edit EVENT --worth N
+                                       add an event, or change how many hops its
+                                       news travel (newsworthiness, default 5)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -78,6 +85,12 @@ async fn main() -> ExitCode {
             news_connect(a, b, rest)
         }
         [news, command, a, b] if news == "news" && command == "disconnect" => news_disconnect(a, b),
+        [news, command, rest @ ..] if news == "news" && command == "events" && rest.len() <= 1 => {
+            news_events(rest.first())
+        }
+        [news, event, verb, rest @ ..] if news == "news" && event == "event" => {
+            news_event(verb, rest)
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -469,6 +482,66 @@ fn news_disconnect(a: &str, b: &str) -> CommandResult {
     let b = news::service::find_place(&conn, &actor, b)?;
     news::service::delete_link(&conn, &actor, a.id, b.id)?;
     println!("{} and {} are no longer connected", a.name, b.name);
+    Ok(())
+}
+
+fn news_events(place: Option<&String>) -> CommandResult {
+    let (conn, actor) = local_gm_actor()?;
+    let place = place
+        .map(|p| news::service::find_place(&conn, &actor, p))
+        .transpose()?;
+    let world = news::service::world(&conn, &actor)?;
+    let events = world
+        .events
+        .iter()
+        .filter(|e| place.as_ref().is_none_or(|p| p.id == e.place));
+    for event in events {
+        print_event(event, &world);
+    }
+    Ok(())
+}
+
+fn print_event(event: &news::Event, world: &news::World) {
+    println!(
+        "{:>5}  {}  {}  worth {}: {}",
+        event.id,
+        event.month,
+        world.place_name(event.place),
+        event.newsworthiness,
+        event.text
+    );
+}
+
+fn news_event(verb: &str, args: &[String]) -> CommandResult {
+    let (plain, opts) = options(args, &["--worth"], &[])?;
+    let worth = opts
+        .get("--worth")
+        .map(|v| {
+            v.parse::<u32>()
+                .map_err(|_| "--worth needs a whole number from 0 up".to_string())
+        })
+        .transpose()?;
+    let (conn, actor) = local_gm_actor()?;
+    let event = match (verb, plain.as_slice()) {
+        ("add", [place, month, text]) => {
+            let new = news::service::NewEvent {
+                place: news::service::find_place(&conn, &actor, place)?.id,
+                month: month.parse()?,
+                text: text.to_string(),
+                newsworthiness: worth.unwrap_or(news::DEFAULT_NEWSWORTHINESS),
+            };
+            news::service::add_event(&conn, &actor, &new)?
+        }
+        ("edit", [event]) if worth.is_some() => {
+            let id = news::EventId(event.parse()?);
+            let change = news::service::EventChange {
+                newsworthiness: worth,
+            };
+            news::service::update_event(&conn, &actor, id, &change)?
+        }
+        _ => return Err(USAGE.into()),
+    };
+    print_event(&event, &news::service::world(&conn, &actor)?);
     Ok(())
 }
 

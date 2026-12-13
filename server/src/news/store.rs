@@ -95,22 +95,25 @@ pub fn create_event(
     place: PlaceId,
     month: Month,
     text: &str,
+    newsworthiness: u32,
 ) -> RepoResult<Event> {
     conn.execute(
-        "INSERT INTO news_events (campaign_id, place_id, month, text) VALUES (?1, ?2, ?3, ?4)",
-        params![campaign.0, place.0, month.0, text],
+        "INSERT INTO news_events (campaign_id, place_id, month, text, newsworthiness)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![campaign.0, place.0, month.0, text, newsworthiness],
     )?;
     Ok(Event {
         id: EventId(conn.last_insert_rowid()),
         place,
         month,
         text: text.to_string(),
+        newsworthiness,
     })
 }
 
 pub fn list_events(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Event>> {
     let mut stmt = conn.prepare(
-        "SELECT id, place_id, month, text FROM news_events
+        "SELECT id, place_id, month, text, newsworthiness FROM news_events
          WHERE campaign_id = ?1 ORDER BY month, place_id, id",
     )?;
     let rows = stmt.query_map([campaign.0], |row| {
@@ -119,9 +122,23 @@ pub fn list_events(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Ev
             place: PlaceId(row.get(1)?),
             month: Month(row.get(2)?),
             text: row.get(3)?,
+            newsworthiness: row.get(4)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_newsworthiness(
+    conn: &Connection,
+    campaign: CampaignId,
+    id: EventId,
+    newsworthiness: u32,
+) -> RepoResult<()> {
+    let changed = conn.execute(
+        "UPDATE news_events SET newsworthiness = ?3 WHERE campaign_id = ?1 AND id = ?2",
+        params![campaign.0, id.0, newsworthiness],
+    )?;
+    found(changed)
 }
 
 pub fn delete_event(conn: &Connection, campaign: CampaignId, id: EventId) -> RepoResult<()> {
@@ -498,7 +515,7 @@ mod tests {
         let (conn, campaign, _) = setup();
         let city = create_place(&conn, campaign, None, "City", "trade").unwrap();
         let near = create_place(&conn, campaign, Some(city.id), "Near", "").unwrap();
-        let event = create_event(&conn, campaign, near.id, month("2001-08"), "Rain").unwrap();
+        let event = create_event(&conn, campaign, near.id, month("2001-08"), "Rain", 2).unwrap();
         set_link(&conn, campaign, &Link::new(near.id, city.id, 0)).unwrap();
         let far = Link {
             km: Some(40),
@@ -511,6 +528,13 @@ mod tests {
         assert_eq!(world.places, vec![city.clone(), near.clone()]);
         assert_eq!(world.events, vec![event.clone()]);
         assert_eq!(world.links, vec![far]);
+
+        set_newsworthiness(&conn, campaign, event.id, 0).unwrap();
+        assert_eq!(list_events(&conn, campaign).unwrap()[0].newsworthiness, 0);
+        assert!(matches!(
+            set_newsworthiness(&conn, campaign, EventId(999), 1),
+            Err(RepoError::NotFound)
+        ));
         assert_eq!(
             find_place(&conn, campaign, " near ").unwrap(),
             Some(near.clone())
@@ -531,7 +555,7 @@ mod tests {
         let b = create_place(&conn, campaign, None, "B", "").unwrap();
         let sub = create_place(&conn, campaign, Some(a.id), "Sub", "").unwrap();
         let elsewhere = create_place(&conn, other, None, "Elsewhere", "").unwrap();
-        create_event(&conn, campaign, b.id, month("2001-01"), "x").unwrap();
+        create_event(&conn, campaign, b.id, month("2001-01"), "x", 5).unwrap();
         set_link(&conn, campaign, &Link::new(a.id, b.id, 1)).unwrap();
         let train = carrier_named(&conn, campaign, "T").unwrap();
         add_stops(
@@ -601,7 +625,7 @@ mod tests {
         let (conn, one, two) = setup();
         let here = create_place(&conn, one, None, "Here", "").unwrap();
         let there = create_place(&conn, two, None, "There", "").unwrap();
-        assert!(create_event(&conn, one, there.id, month("2001-01"), "x").is_err());
+        assert!(create_event(&conn, one, there.id, month("2001-01"), "x", 5).is_err());
         assert!(set_link(&conn, one, &Link::new(here.id, there.id, 0)).is_err());
         assert!(create_place(&conn, one, Some(there.id), "Sub", "").is_err());
         let carrier = carrier_named(&conn, one, "Train").unwrap();
@@ -712,7 +736,7 @@ mod tests {
         ];
         let line = create_line(&conn, campaign, "Line", 150, &stations).unwrap();
         assert_eq!(find_line(&conn, campaign, "line").unwrap(), Some(line));
-        create_event(&conn, campaign, sub.id, month("2001-01"), "x").unwrap();
+        create_event(&conn, campaign, sub.id, month("2001-01"), "x", 5).unwrap();
         set_link(&conn, campaign, &Link::new(a.id, sub.id, 0)).unwrap();
         let train = carrier_named(&conn, campaign, "T").unwrap();
         add_stops(
@@ -748,5 +772,35 @@ mod tests {
         let stops = &list_carriers(&conn, CampaignId(1)).unwrap()[0].stops;
         let summary: Vec<(i64, i32)> = stops.iter().map(|s| (s.place.0, s.arrive.0)).collect();
         assert_eq!(summary, vec![(1, 10), (2, 20)]);
+    }
+
+    #[test]
+    fn events_from_before_newsworthiness_get_5_and_winter_0() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let before = db::MIGRATIONS
+            .iter()
+            .position(|m| m.name == "0006_news_newsworthiness")
+            .unwrap();
+        db::migrate(&mut conn, &db::MIGRATIONS[..before]).unwrap();
+        let campaign = repo::create_campaign(&conn, "Old").unwrap().id;
+        let town = create_place(&conn, campaign, None, "Town", "").unwrap().id;
+        for text in ["Fair", "Winter"] {
+            conn.execute(
+                "INSERT INTO news_events (campaign_id, place_id, month, text)
+                 VALUES (?1, ?2, 0, ?3)",
+                params![campaign.0, town.0, text],
+            )
+            .unwrap();
+        }
+        db::migrate(&mut conn, db::MIGRATIONS).unwrap();
+        let worth: Vec<(String, u32)> = list_events(&conn, campaign)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.text, e.newsworthiness))
+            .collect();
+        assert_eq!(
+            worth,
+            vec![("Fair".to_string(), 5), ("Winter".to_string(), 0)]
+        );
     }
 }

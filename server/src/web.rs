@@ -10,7 +10,9 @@
 //! - `GET /campaigns/{campaign}/news/places/{place}[?month=YYYY-MM]`: what
 //!   people there know, and which carriers are there with what news.
 //! - `POST /campaigns/{campaign}/news/places/{place}/events` (form `month`,
-//!   `text`): adds an event there, then back to the place.
+//!   `text`, `newsworthiness`): adds an event there, then back to the place.
+//! - `POST /campaigns/{campaign}/news/events/{event}` (form `newsworthiness`,
+//!   `month` to come back to): changes how far its news travel.
 //! - Places and connections (#35 follow-up), form posts: `.../news/places`
 //!   (`name`, `parent`, `attributes`; create), `.../news/places/{id}` (same
 //!   fields, edit), `.../news/places/{id}/delete`,
@@ -68,6 +70,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/campaigns/{campaign}/news/places/{place}/events",
             post(news_add_event),
+        )
+        .route(
+            "/campaigns/{campaign}/news/events/{event}",
+            post(update_event),
         )
         .route(
             "/campaigns/{campaign}/news/travellers",
@@ -407,6 +413,8 @@ struct NewsPlacePage {
     parent_options: Vec<PlaceOption>,
     /// What a new connection may lead to: places it is not connected to yet.
     connect_options: Vec<PlaceOption>,
+    /// What happened here, in any month, oldest first.
+    events: Vec<news::Event>,
     /// What deleting it takes along, for the confirmation.
     delete_warning: String,
     has_sub_areas: bool,
@@ -568,6 +576,12 @@ async fn news_place_page(
                 .map(|p| option(p.id))
                 .collect(),
             connections,
+            events: world
+                .events
+                .iter()
+                .filter(|e| e.place == place)
+                .cloned()
+                .collect(),
             parent_options: place_options(&world, |p| !world.is_within(p.id, place)),
             connect_options: place_options(&world, |p| p.id != place && !connected(p)),
             delete_warning: format!(
@@ -585,6 +599,20 @@ async fn news_place_page(
 struct EventForm {
     month: String,
     text: String,
+    /// Empty: the default (5).
+    #[serde(default)]
+    newsworthiness: String,
+}
+
+fn newsworthiness(text: &str) -> ServiceResult<Option<u32>> {
+    match text.trim() {
+        "" => Ok(None),
+        text => text.parse().map(Some).map_err(|_| {
+            ServiceError::BadRequest(format!(
+                "newsworthiness must be a whole number from 0 up, not {text:?}"
+            ))
+        }),
+    }
 }
 
 async fn news_add_event(
@@ -602,12 +630,14 @@ async fn news_add_event(
         .trim()
         .parse()
         .map_err(|e: news::ParseDateError| ServiceError::BadRequest(e.to_string()))?;
+    let worth = newsworthiness(&form.newsworthiness)?;
     state.with_db(|conn| {
         let actor = service::actor(conn, user, campaign)?;
         let new = news_service::NewEvent {
             place,
             month,
             text: form.text,
+            newsworthiness: worth.unwrap_or(news::DEFAULT_NEWSWORTHINESS),
         };
         news_service::add_event(conn, &actor, &new)
     })?;
@@ -616,6 +646,36 @@ async fn news_add_event(
         campaign.0, place
     ))
     .into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct EventChangeForm {
+    newsworthiness: String,
+    /// The month the place page showed, to go back to it.
+    #[serde(default)]
+    month: String,
+}
+
+async fn update_event(
+    State(state): State<AppState>,
+    Path((campaign, event)): Path<(CampaignId, news::EventId)>,
+    headers: HeaderMap,
+    Form(form): Form<EventChangeForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let change =
+            news_service::EventChange {
+                newsworthiness: Some(newsworthiness(&form.newsworthiness)?.ok_or_else(|| {
+                    ServiceError::BadRequest("newsworthiness is empty".to_string())
+                })?),
+            };
+        let event = news_service::update_event(conn, actor, event, &change)?;
+        let month = form.month.trim().parse::<Month>().unwrap_or(event.month);
+        Ok(format!(
+            "{}?month={month}",
+            place_url(campaign, event.place)
+        ))
+    })
 }
 
 /// Refuses form posts from other sites (CSRF): browsers send `Origin` with
