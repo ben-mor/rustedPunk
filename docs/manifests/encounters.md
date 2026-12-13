@@ -168,8 +168,8 @@ players, forms refuse other origins).
 ## Known gaps
 
 - Tables are not split by terrain or time of day as data; the table name and
-  description say where it fits. A "which table for here" pick by place
-  attributes could come with loot's place types (#38).
+  description say where it fits. Loot's place types (#38, [loot](loot.md))
+  could later also pick an encounter table.
 - Entries have no structured fields (count, gear, role); everything is text.
 - No HTML form to load a seed file other than the starter tables; use
   `encounters seed FILE` or the JSON API.

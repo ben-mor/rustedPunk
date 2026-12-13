@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod encounters;
 pub mod local;
+pub mod loot;
 pub mod model;
 pub mod news;
 pub mod repo;

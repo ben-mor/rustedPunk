@@ -45,7 +45,22 @@ const USAGE: &str = "usage: rusted-punk-server            start the server (loca
                                        GM-only NSC and the news at PLACE
        rusted-punk-server encounters entry add TABLE TEXT [--weight N]
        rusted-punk-server encounters entry delete ENTRY
-                                       add or remove an entry (TABLE: name or number)";
+                                       add or remove an entry (TABLE: name or number)
+       rusted-punk-server loot seed [FILE.toml]
+                                       load the starter loot list (or that of FILE):
+                                       categories and place types the campaign
+                                       does not have yet
+       rusted-punk-server loot categories
+                                       list the loot categories with their numbers
+       rusted-punk-server loot show CATEGORY
+                                       a category's items with numbers and weights
+       rusted-punk-server loot places  list the place types with their category weights
+       rusted-punk-server loot roll [PLACE_TYPE] [-n N]
+                                       roll N items (default 5), at a place type or
+                                       anywhere
+       rusted-punk-server loot item add CATEGORY TEXT [--weight N]
+       rusted-punk-server loot item delete ITEM
+                                       add or remove an item (CATEGORY: name or number)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -93,6 +108,7 @@ async fn main() -> ExitCode {
         }
         [news, command, a, b] if news == "news" && command == "disconnect" => news_disconnect(a, b),
         [enc, rest @ ..] if enc == "encounters" => encounters(rest),
+        [cmd, rest @ ..] if cmd == "loot" => loot(rest),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -629,6 +645,116 @@ fn print_rolled(rolled: &rusted_punk_server::encounters::service::Rolled) {
                 println!("    {}, {}: {}", k.known.month, k.origin_name, k.known.text);
             }
         }
+    }
+}
+
+fn loot(args: &[String]) -> CommandResult {
+    use rusted_punk_server::loot::service as loot;
+    let (conn, actor) = local_gm_actor()?;
+    match args {
+        [seed] if seed == "seed" => print_loot_seed(&loot::seed(&conn, &actor, None)?),
+        [seed, file] if seed == "seed" => {
+            let text = std::fs::read_to_string(file)?;
+            print_loot_seed(&loot::seed(&conn, &actor, Some(&text))?)
+        }
+        [categories] if categories == "categories" => {
+            let categories = loot::categories(&conn, &actor)?;
+            if categories.is_empty() {
+                println!("no loot list yet; load the starter list with `loot seed`");
+            }
+            for c in categories {
+                println!(
+                    "{:>4}  {} ({} items, total weight {})",
+                    c.id,
+                    c.name,
+                    c.items.len(),
+                    c.total_weight()
+                );
+            }
+        }
+        [show, category] if show == "show" => {
+            print_category(&loot::find_category(&conn, &actor, category)?)
+        }
+        [places] if places == "places" => {
+            let categories = loot::categories(&conn, &actor)?;
+            for p in loot::place_types(&conn, &actor)? {
+                let weights: Vec<String> = p
+                    .weights
+                    .iter()
+                    .filter_map(|w| {
+                        let c = categories.iter().find(|c| c.id == w.category)?;
+                        Some(format!("{} {}", c.name, w.weight))
+                    })
+                    .collect();
+                println!("{:>4}  {}: {}", p.id, p.name, weights.join(", "));
+            }
+        }
+        [roll, rest @ ..] if roll == "roll" => {
+            let (plain, opts) = options(rest, &["-n"], &[])?;
+            let place_type = match plain.as_slice() {
+                [] => None,
+                [name] => Some(loot::find_place_type(&conn, &actor, name)?.id),
+                _ => return Err(USAGE.into()),
+            };
+            let request = loot::RollRequest {
+                place_type,
+                count: opts.get("-n").map(|n| n.parse()).transpose()?,
+            };
+            let rolled = loot::roll(&conn, &actor, &request, &mut rusted_punk::RandomRoller)?;
+            if let Some(name) = &rolled.place_type_name {
+                println!("found at: {name}");
+            }
+            for found in &rolled.items {
+                println!(
+                    "  {} ({}, {} of {})",
+                    found.text, found.category_name, found.roll, found.total
+                );
+            }
+        }
+        [item, add, category, text, rest @ ..] if item == "item" && add == "add" => {
+            let (plain, opts) = options(rest, &["--weight"], &[])?;
+            if !plain.is_empty() {
+                return Err(USAGE.into());
+            }
+            let category = loot::find_category(&conn, &actor, category)?;
+            let new = loot::NewItem {
+                text: text.clone(),
+                weight: opts.get("--weight").map(|w| w.parse()).transpose()?,
+            };
+            loot::add_item(&conn, &actor, category.id, &new)?;
+            print_category(&loot::category(&conn, &actor, category.id)?);
+        }
+        [item, delete, id] if item == "item" && delete == "delete" => {
+            let id = rusted_punk_server::loot::ItemId(id.parse()?);
+            let category = loot::item(&conn, &actor, id)?.category;
+            loot::delete_item(&conn, &actor, id)?;
+            print_category(&loot::category(&conn, &actor, category)?);
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+fn print_loot_seed(report: &rusted_punk_server::loot::seed::SeedReport) {
+    for name in &report.added {
+        println!("added    category {name}");
+    }
+    for name in &report.added_place_types {
+        println!("added    place type {name}");
+    }
+    for name in &report.skipped {
+        println!("kept     {name} (the campaign already has one of that name)");
+    }
+}
+
+fn print_category(category: &rusted_punk_server::loot::Category) {
+    println!(
+        "{} (total weight {})",
+        category.name,
+        category.total_weight()
+    );
+    for item in &category.items {
+        println!("  item {:>5}  {:>4}  {}", item.id, item.weight, item.text);
     }
 }
 

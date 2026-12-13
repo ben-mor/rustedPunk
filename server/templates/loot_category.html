@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ category.name }} · Loot{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/loot">Loot</a>{% endblock %}
+{% block content %}
+<div hx-boost="false">
+<h1>{{ category.name }}</h1>
+{% if category.items.is_empty() %}
+<p>No items yet.</p>
+{% else %}
+<p>Total weight {{ category.total_weight() }}. The chance is the item's
+share within this category.</p>
+<table>
+<tr><th>Item</th><th>Weight</th><th>Chance</th><th>Category</th><th></th></tr>
+{% for row in rows %}
+<tr>
+  <td><input name="text" value="{{ row.item.text }}" size="50" form="item-{{ row.item.id }}" required></td>
+  <td><input type="number" name="weight" min="1" value="{{ row.item.weight }}" form="item-{{ row.item.id }}" style="width: 5em" required></td>
+  <td>{{ row.chance }}</td>
+  <td><select name="category" form="item-{{ row.item.id }}">
+    {% for c in categories %}<option value="{{ c.id }}"{% if c.id == category.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select></td>
+  <td>
+    <form id="item-{{ row.item.id }}" method="post" action="/campaigns/{{ campaign.id.0 }}/loot/items/{{ row.item.id }}" style="display: inline"><button>Save</button></form>
+    <form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/items/{{ row.item.id }}/delete" style="display: inline"><button>Delete</button></form>
+  </td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Add an item</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/categories/{{ category.id }}/items">
+  <input name="text" size="50" required>
+  <label>Weight <input type="number" name="weight" min="1" value="1" style="width: 5em" required></label>
+  <button>Add</button>
+</form>
+<p>A higher weight is more likely. Choices in braces are filled in when
+rolled: <code>{1-75: hand, 76-100: push}</code> takes the part whose range
+holds a roll from 1 to the highest number, <code>{1d100}</code> is a dice
+roll, and a category name such as <code>{Food}</code> rolls an item of it.</p>
+<h2>Rename or delete</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/categories/{{ category.id }}">
+  <label>Name <input name="name" value="{{ category.name }}" required></label>
+  <button>Save</button>
+</form>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/categories/{{ category.id }}/delete"
+      onsubmit="return confirm('Delete this category and its {{ category.items.len() }} items? Place types lose its weight.')">
+  <button>Delete category</button>
+</form>
+</div>
+{% endblock %}

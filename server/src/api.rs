@@ -27,11 +27,20 @@
 //!   `DELETE entries/{id}`; `POST roll` `{table, nsc: {name, role}, place,
 //!   month}` (all but `table` optional); `POST seed` `{toml}` (left out: the
 //!   starter tables).
+//! - Loot (#38, GM only), under `/api/campaigns/{campaign}/loot`: `GET
+//!   categories`; `POST categories` `{name}`; `PATCH` `{name}` and `DELETE
+//!   categories/{id}`; `POST categories/{id}/items` `{text, weight}`; `PATCH`
+//!   `{text, weight, category}` and `DELETE items/{id}`; `GET place-types`;
+//!   `POST place-types` `{name, description, weights: [{category, weight}]}`;
+//!   `GET`, `PATCH` (same fields; `weights` replaces all) and `DELETE
+//!   place-types/{id}`; `POST roll` `{place_type, count}` (both optional);
+//!   `POST seed` `{toml}` (left out: the starter list).
 //!
 //! Errors are `{"error": "..."}` with 404 (missing or hidden), 403, 400 or 500.
 
 use crate::app::AppState;
 use crate::encounters::{self, seed::SeedReport, service as encounter_service};
+use crate::loot::{self, service as loot_service};
 use crate::model::{CampaignId, ObjectId, ObjectKind};
 use crate::news::{self, service as news_service};
 use crate::service::{self, CampaignEntry, ObjectSummary, ServiceError};
@@ -51,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/campaigns/{campaign}/objects/{id}", get(object))
         .merge(news_routes())
         .merge(encounter_routes())
+        .merge(loot_routes())
 }
 
 #[derive(Debug, Deserialize)]
@@ -527,5 +537,180 @@ async fn seed_encounters(
     let body = body.map(|Json(b)| b).unwrap_or_default();
     as_actor(&state, campaign, |conn, actor| {
         encounter_service::seed(conn, actor, body.toml.as_deref())
+    })
+}
+
+// --------------------------------------------------------------------------
+// Loot (#38)
+// --------------------------------------------------------------------------
+
+fn loot_routes() -> Router<AppState> {
+    use axum::routing::{patch, post};
+    Router::new()
+        .route(
+            "/api/campaigns/{campaign}/loot/categories",
+            get(loot_categories).post(create_loot_category),
+        )
+        .route(
+            "/api/campaigns/{campaign}/loot/categories/{category}",
+            patch(rename_loot_category).delete(delete_loot_category),
+        )
+        .route(
+            "/api/campaigns/{campaign}/loot/categories/{category}/items",
+            post(add_loot_item),
+        )
+        .route(
+            "/api/campaigns/{campaign}/loot/items/{item}",
+            patch(update_loot_item).delete(delete_loot_item),
+        )
+        .route(
+            "/api/campaigns/{campaign}/loot/place-types",
+            get(loot_place_types).post(create_loot_place_type),
+        )
+        .route(
+            "/api/campaigns/{campaign}/loot/place-types/{place_type}",
+            get(loot_place_type)
+                .patch(update_loot_place_type)
+                .delete(delete_loot_place_type),
+        )
+        .route("/api/campaigns/{campaign}/loot/roll", post(roll_loot))
+        .route("/api/campaigns/{campaign}/loot/seed", post(seed_loot))
+}
+
+async fn loot_categories(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+) -> ApiResult<Vec<loot::Category>> {
+    as_actor(&state, campaign, loot_service::categories)
+}
+
+async fn create_loot_category(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(new): Json<loot_service::NewCategory>,
+) -> Result<(StatusCode, Json<loot::Category>), ApiError> {
+    let created = as_actor(&state, campaign, |conn, actor| {
+        loot_service::create_category(conn, actor, &new)
+    })?;
+    Ok((StatusCode::CREATED, created))
+}
+
+async fn rename_loot_category(
+    State(state): State<AppState>,
+    Path((campaign, category)): Path<(CampaignId, loot::CategoryId)>,
+    Json(change): Json<loot_service::CategoryChange>,
+) -> ApiResult<loot::Category> {
+    as_actor(&state, campaign, |conn, actor| {
+        loot_service::rename_category(conn, actor, category, &change)
+    })
+}
+
+async fn delete_loot_category(
+    State(state): State<AppState>,
+    Path((campaign, category)): Path<(CampaignId, loot::CategoryId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        loot_service::delete_category(conn, actor, category)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_loot_item(
+    State(state): State<AppState>,
+    Path((campaign, category)): Path<(CampaignId, loot::CategoryId)>,
+    Json(new): Json<loot_service::NewItem>,
+) -> Result<(StatusCode, Json<loot::Item>), ApiError> {
+    let created = as_actor(&state, campaign, |conn, actor| {
+        loot_service::add_item(conn, actor, category, &new)
+    })?;
+    Ok((StatusCode::CREATED, created))
+}
+
+async fn update_loot_item(
+    State(state): State<AppState>,
+    Path((campaign, item)): Path<(CampaignId, loot::ItemId)>,
+    Json(change): Json<loot_service::ItemChange>,
+) -> ApiResult<loot::Item> {
+    as_actor(&state, campaign, |conn, actor| {
+        loot_service::update_item(conn, actor, item, &change)
+    })
+}
+
+async fn delete_loot_item(
+    State(state): State<AppState>,
+    Path((campaign, item)): Path<(CampaignId, loot::ItemId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        loot_service::delete_item(conn, actor, item)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn loot_place_types(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+) -> ApiResult<Vec<loot::PlaceType>> {
+    as_actor(&state, campaign, loot_service::place_types)
+}
+
+async fn create_loot_place_type(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(new): Json<loot_service::NewPlaceType>,
+) -> Result<(StatusCode, Json<loot::PlaceType>), ApiError> {
+    let created = as_actor(&state, campaign, |conn, actor| {
+        loot_service::create_place_type(conn, actor, &new)
+    })?;
+    Ok((StatusCode::CREATED, created))
+}
+
+async fn loot_place_type(
+    State(state): State<AppState>,
+    Path((campaign, place_type)): Path<(CampaignId, loot::PlaceTypeId)>,
+) -> ApiResult<loot::PlaceType> {
+    as_actor(&state, campaign, |conn, actor| {
+        loot_service::place_type(conn, actor, place_type)
+    })
+}
+
+async fn update_loot_place_type(
+    State(state): State<AppState>,
+    Path((campaign, place_type)): Path<(CampaignId, loot::PlaceTypeId)>,
+    Json(change): Json<loot_service::PlaceTypeChange>,
+) -> ApiResult<loot::PlaceType> {
+    as_actor(&state, campaign, |conn, actor| {
+        loot_service::update_place_type(conn, actor, place_type, &change)
+    })
+}
+
+async fn delete_loot_place_type(
+    State(state): State<AppState>,
+    Path((campaign, place_type)): Path<(CampaignId, loot::PlaceTypeId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        loot_service::delete_place_type(conn, actor, place_type)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn roll_loot(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    body: Option<Json<loot_service::RollRequest>>,
+) -> ApiResult<loot_service::Rolled> {
+    let request = body.map(|Json(r)| r).unwrap_or_default();
+    as_actor(&state, campaign, |conn, actor| {
+        loot_service::roll(conn, actor, &request, &mut rusted_punk::RandomRoller)
+    })
+}
+
+async fn seed_loot(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    body: Option<Json<SeedBody>>,
+) -> ApiResult<loot::seed::SeedReport> {
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    as_actor(&state, campaign, |conn, actor| {
+        loot_service::seed(conn, actor, body.toml.as_deref())
     })
 }

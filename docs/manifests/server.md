@@ -1,6 +1,6 @@
 # server
 
-**Code:** `server/` (package `rusted-punk-server`, edition 2021) · **Depends on:** the engine (`rusted-punk`), `axum`, `tokio`, `rusqlite`, `askama`, `flate2` + `roxmltree` (news import), `toml` (encounter tables) · **Used by:** Ben in the browser, later players and AI agents.
+**Code:** `server/` (package `rusted-punk-server`, edition 2021) · **Depends on:** the engine (`rusted-punk`), `axum`, `tokio`, `rusqlite`, `askama`, `flate2` + `roxmltree` (news import), `toml` (encounter tables, loot list) · **Used by:** Ben in the browser, later players and AI agents.
 
 ## Purpose
 
@@ -13,8 +13,9 @@ a pure rules library and knows nothing about users, permissions or the web.
 
 So far it serves one read-only vertical slice (list and view the characters
 and NSCs of a campaign), the GM's news tracker (#35, own manifest
-[news](news.md)) and random encounters (#37, own manifest
-[encounters](encounters.md)) through two front doors, HTML pages and a JSON API, in
+[news](news.md)), random encounters (#37, own manifest
+[encounters](encounters.md)) and loot (#38, own manifest [loot](loot.md))
+through two front doors, HTML pages and a JSON API, in
 **local mode** only (no login yet, #48).
 
 ## Start it locally
@@ -61,6 +62,7 @@ GM secrets.
 | `rusted-punk-server` | Start the server in local mode |
 | `rusted-punk-server news import FILE [--replace]`, `news places`, `news place ...`, `news connect ...`, `news disconnect ...`, `news train ...`, `news travellers`, `news stop ...` | News tracker, see [news](news.md) |
 | `rusted-punk-server encounters seed [FILE]`, `encounters tables`, `encounters show ...`, `encounters roll ...`, `encounters entry ...` | Random encounters, see [encounters](encounters.md) |
+| `rusted-punk-server loot seed [FILE]`, `loot categories`, `loot show ...`, `loot places`, `loot roll ...`, `loot item ...` | Loot, see [loot](loot.md) |
 | `rusted-punk-server import FILE` | Read a character TOML (as written by `chargen --save` or `Character::save_to_file`) and add it as a `gm_only` NSC to the first campaign `gm` runs |
 
 ## Public API
@@ -76,7 +78,9 @@ GM secrets.
 The news tracker's routes (`/api/campaigns/{c}/news/...`,
 `/campaigns/{c}/news/...`, GM only) are listed in [news](news.md), the
 random encounters' (`/api/campaigns/{c}/encounters/...`,
-`/campaigns/{c}/encounters/...`, GM only) in [encounters](encounters.md).
+`/campaigns/{c}/encounters/...`, GM only) in [encounters](encounters.md), the
+loot's (`/api/campaigns/{c}/loot/...`, `/campaigns/{c}/loot/...`, GM only) in
+[loot](loot.md).
 
 `GET /health` → `{"status":"ok","schema_version":N}`, 503 if the database is
 unreachable. JSON errors are `{"error": "not found"}` etc. with the matching
@@ -93,11 +97,12 @@ status; a 400 carries the reason (`{"error": "text is empty"}`).
 | `access` | `Actor`, `Action`, `Resource`, the one `authorize(actor, action, resource)` |
 | `view` | `view(actor, object) -> Option<ObjectView>`, `visible()` |
 | `service` | The one layer both front doors call |
-| `api`, `web` | The two front doors |
+| `api`, `web` | The two front doors (`web/loot.rs` holds the loot pages) |
 | `local` | Local mode: `local_gm`, `import_nsc` |
 | `app` | `AppState`, `router`, `serve` (graceful shutdown) |
 | `news` | The news tracker (#35), see [news](news.md) |
 | `encounters` | Random encounters (#37), see [encounters](encounters.md) |
+| `loot` | Loot (#38), see [loot](loot.md) |
 
 `main.rs` only wires these together.
 
@@ -145,7 +150,7 @@ another campaign, and any action on the wrong kind of resource, is denied.
 
 On a campaign: `ListObjects` for every member (each object is still filtered),
 `CreateObject`, `ManageMembers` and `PrepareSession` (session prep such as the
-news tracker and random encounters) for the GM only.
+news tracker, random encounters and loot) for the GM only.
 
 ### Hidden information leaves no trace
 
@@ -223,6 +228,7 @@ that has reached `main`.**
 | `objects` | everything a campaign holds, see below |
 | `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`), see [news](news.md) |
 | `encounter_*` | random encounter tables (migration `0006_encounters`), see [encounters](encounters.md) |
+| `loot_*` | loot categories, items and place types (migration `0007_loot`), see [loot](loot.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
 character, `nsc`; both store a serialized engine `Character`), `owner_id`,
@@ -247,7 +253,8 @@ flattening), `server/tests/health.rs` (starts the app on a real socket) and
 `server/tests/front_doors.rs` (both doors as every kind of actor; GM notes,
 hidden facts and hidden objects never reach players) and
 `server/tests/news.rs` (the news tracker through both doors) and
-`server/tests/encounters.rs` (random encounters through both doors).
+`server/tests/encounters.rs` (random encounters through both doors) and
+`server/tests/loot.rs` (loot through both doors).
 
 ## Known gaps
 
@@ -255,8 +262,9 @@ hidden facts and hidden objects never reach players) and
   comes with the login, which needs SMTP credentials.
 - Objects cannot be edited: no forms for them. They come in via `import`,
   the repository, or as the GM-only NSC an encounter roll keeps. The news
-  tracker and random encounters have the first writes (events, places,
-  connections, travellers; tables and entries); their HTML forms check
+  tracker, random encounters and loot have the first writes (events, places,
+  connections, travellers; tables and entries; categories, items and place
+  types); their HTML forms check
   `Origin` against `Host` so other sites cannot post to the local server.
 - When a player's edit is written back, the hidden facts they never saw must
   be kept (merge, not replace). Whoever adds writes must handle this.
