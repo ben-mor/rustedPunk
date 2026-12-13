@@ -47,5 +47,14 @@ Places and the connections between them (news delay, km, travel days) can be add
 Travellers (trains, expeditions, …) carry news; enter where each one will be when on its page in the news tracker or with `news stop add TRAVELLER PLACE ARRIVE [DEPART]`.
 Details, trains and the JSON API for agents: [docs/manifests/news.md](docs/manifests/news.md).
 
+Random encounters (also linked from the campaign page) start from the starter tables in `data/encounters.toml`; after loading they are edited in the browser:
+
+```bash
+cargo run -p rusted-punk-server -- encounters seed
+cargo run -p rusted-punk-server -- encounters roll "Road by day" --nsc --place PLACE
+```
+
+A roll can also generate an NSC (kept GM-only in the campaign) and list what people at a place know. Details and the JSON API: [docs/manifests/encounters.md](docs/manifests/encounters.md).
+
 # Documentation
 Component manifests: [docs/manifests/](docs/manifests/README.md)

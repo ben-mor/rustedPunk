@@ -22,8 +22,18 @@
 //!   `.../news/travellers/{id}` (`name`, rename), `.../travellers/{id}/delete`,
 //!   `.../travellers/{id}/stops` (`place`, `arrive`, `depart`, add),
 //!   `.../news/stops/{id}` (same fields, edit), `.../news/stops/{id}/delete`.
+//! - Random encounters (#37, GM only): `GET /campaigns/{campaign}/encounters`
+//!   (tables and the roll form), `GET .../encounters/tables/{id}` (its
+//!   entries as forms). Form posts: `.../encounters/roll` (`table`, `nsc`,
+//!   `name`, `role`, `place`, `month`; shows the result),
+//!   `.../encounters/seed`, `.../encounters/tables` (`name`, `description`;
+//!   create), `.../encounters/tables/{id}` (same fields, edit),
+//!   `.../encounters/tables/{id}/delete`, `.../encounters/tables/{id}/entries`
+//!   (`text`, `weight`; add), `.../encounters/entries/{id}` (same fields,
+//!   edit), `.../encounters/entries/{id}/delete`.
 
 use crate::app::AppState;
+use crate::encounters::{self, service as encounter_service, EntryId, TableId};
 use crate::model::{
     Campaign, CampaignId, FactPath, ObjectId, ObjectKind, Role, UserId, Visibility,
 };
@@ -90,6 +100,7 @@ pub fn routes() -> Router<AppState> {
             "/campaigns/{campaign}/news/stops/{stop}/delete",
             post(delete_stop),
         )
+        .merge(encounter_routes())
 }
 
 #[derive(Template)]
@@ -938,5 +949,370 @@ async fn delete_connection(
     form_post(&state, &headers, campaign, |conn, actor| {
         news_service::delete_link(conn, actor, place, other)?;
         Ok(place_url(campaign, place))
+    })
+}
+
+// --------------------------------------------------------------------------
+// Random encounters (#37)
+// --------------------------------------------------------------------------
+
+fn encounter_routes() -> Router<AppState> {
+    Router::new()
+        .route("/campaigns/{campaign}/encounters", get(encounters_page))
+        .route(
+            "/campaigns/{campaign}/encounters/roll",
+            post(roll_encounter),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/seed",
+            post(seed_encounters),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/tables",
+            post(create_encounter_table),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/tables/{table}",
+            get(encounter_table_page).post(update_encounter_table),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/tables/{table}/delete",
+            post(delete_encounter_table),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/tables/{table}/entries",
+            post(add_encounter_entry),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/entries/{entry}",
+            post(update_encounter_entry),
+        )
+        .route(
+            "/campaigns/{campaign}/encounters/entries/{entry}/delete",
+            post(delete_encounter_entry),
+        )
+}
+
+/// The roles of the rules, offered for a rolled NSC (any text is fine).
+const ROLES: &[&str] = &[
+    "Solo",
+    "Rocker",
+    "Netrunner",
+    "Media",
+    "Nomad",
+    "Fixer",
+    "Cop",
+    "Corp",
+    "Techie",
+    "Medtech",
+];
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct RollForm {
+    #[serde(default)]
+    table: String,
+    /// Present (`on`) when the box is ticked.
+    nsc: Option<String>,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    place: String,
+    #[serde(default)]
+    month: String,
+}
+
+impl RollForm {
+    fn request(&self) -> ServiceResult<encounter_service::RollRequest> {
+        let bad = |why: &str| ServiceError::BadRequest(why.to_string());
+        let table = self
+            .table
+            .trim()
+            .parse()
+            .map_err(|_| bad("choose a table"))?;
+        let place = match self.place.trim() {
+            "" => None,
+            text => Some(PlaceId(text.parse().map_err(|_| bad("choose a place"))?)),
+        };
+        let month = match self.month.trim() {
+            "" => None,
+            text => Some(
+                text.parse::<Month>()
+                    .map_err(|e| ServiceError::BadRequest(e.to_string()))?,
+            ),
+        };
+        Ok(encounter_service::RollRequest {
+            table: TableId(table),
+            nsc: self.nsc.as_ref().map(|_| encounter_service::NscRequest {
+                name: self.name.clone(),
+                role: self.role.clone(),
+            }),
+            place,
+            month,
+        })
+    }
+}
+
+#[derive(Template)]
+#[template(path = "encounters.html")]
+struct EncountersPage {
+    campaign: Campaign,
+    tables: Vec<encounters::Table>,
+    places: Vec<PlaceOption>,
+    roles: &'static [&'static str],
+    form: RollForm,
+}
+
+#[derive(Template)]
+#[template(path = "encounter_roll.html")]
+struct EncounterRollPage {
+    campaign: Campaign,
+    rolled: encounter_service::Rolled,
+    news_shown: usize,
+    tables: Vec<encounters::Table>,
+    places: Vec<PlaceOption>,
+    roles: &'static [&'static str],
+    form: RollForm,
+}
+
+#[derive(Template)]
+#[template(path = "encounter_table.html")]
+struct EncounterTablePage {
+    campaign: Campaign,
+    table: encounters::Table,
+    rows: Vec<EntryRow>,
+}
+
+struct EntryRow {
+    entry: encounters::Entry,
+    /// The rolls that land on it, "4" or "5–9".
+    range: String,
+    /// Percent, one decimal.
+    chance: String,
+}
+
+fn entry_rows(table: &encounters::Table) -> Vec<EntryRow> {
+    let total = table.total_weight().max(1);
+    let mut upto = 0;
+    table
+        .entries
+        .iter()
+        .map(|entry| {
+            let first = upto + 1;
+            upto += entry.weight;
+            EntryRow {
+                range: if first == upto {
+                    upto.to_string()
+                } else {
+                    format!("{first}–{upto}")
+                },
+                chance: format!(
+                    "{:.1} %",
+                    f64::from(entry.weight) * 100.0 / f64::from(total)
+                ),
+                entry: entry.clone(),
+            }
+        })
+        .collect()
+}
+
+fn encounters_url(campaign: CampaignId) -> String {
+    format!("/campaigns/{}/encounters", campaign.0)
+}
+
+fn encounter_table_url(campaign: CampaignId, table: TableId) -> String {
+    format!("/campaigns/{}/encounters/tables/{table}", campaign.0)
+}
+
+async fn encounters_page(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+) -> PageResult {
+    let user = state.user();
+    let page = state.with_db(|conn| {
+        let actor = service::actor(conn, user, campaign)?;
+        let tables = encounter_service::tables(conn, &actor)?;
+        let world = news_service::world(conn, &actor)?;
+        Ok(EncountersPage {
+            campaign: service::campaign(conn, &actor)?,
+            form: RollForm {
+                table: tables.first().map_or(String::new(), |t| t.id.to_string()),
+                name: encounter_service::DEFAULT_NSC_NAME.to_string(),
+                ..RollForm::default()
+            },
+            tables,
+            places: place_options(&world, |_| true),
+            roles: ROLES,
+        })
+    })?;
+    Ok(render(&page))
+}
+
+/// Shows the result instead of redirecting: a roll is not stored (only its
+/// NSC, if asked for), so there is no page to redirect to.
+async fn roll_encounter(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    headers: HeaderMap,
+    Form(form): Form<RollForm>,
+) -> PageResult {
+    if !same_origin(&headers) {
+        return Err(ServiceError::Forbidden.into());
+    }
+    let user = state.user();
+    let page = state.with_db(|conn| {
+        let actor = service::actor(conn, user, campaign)?;
+        let request = form.request()?;
+        let rolled =
+            encounter_service::roll(conn, &actor, &request, &mut rusted_punk::RandomRoller)?;
+        let world = news_service::world(conn, &actor)?;
+        Ok(EncounterRollPage {
+            campaign: service::campaign(conn, &actor)?,
+            rolled,
+            news_shown: encounter_service::NEWS_SHOWN,
+            tables: encounter_service::tables(conn, &actor)?,
+            places: place_options(&world, |_| true),
+            roles: ROLES,
+            form,
+        })
+    })?;
+    Ok(render(&page))
+}
+
+async fn seed_encounters(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        encounter_service::seed(conn, actor, None)?;
+        Ok(encounters_url(campaign))
+    })
+}
+
+async fn encounter_table_page(
+    State(state): State<AppState>,
+    Path((campaign, table)): Path<(CampaignId, TableId)>,
+) -> PageResult {
+    let user = state.user();
+    let page = state.with_db(|conn| {
+        let actor = service::actor(conn, user, campaign)?;
+        let table = encounter_service::table(conn, &actor, table)?;
+        Ok(EncounterTablePage {
+            campaign: service::campaign(conn, &actor)?,
+            rows: entry_rows(&table),
+            table,
+        })
+    })?;
+    Ok(render(&page))
+}
+
+#[derive(Debug, Deserialize)]
+struct TableForm {
+    name: String,
+    #[serde(default)]
+    description: String,
+}
+
+async fn create_encounter_table(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    headers: HeaderMap,
+    Form(form): Form<TableForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let new = encounter_service::NewTable {
+            name: form.name,
+            description: form.description,
+        };
+        let table = encounter_service::create_table(conn, actor, &new)?;
+        Ok(encounter_table_url(campaign, table.id))
+    })
+}
+
+async fn update_encounter_table(
+    State(state): State<AppState>,
+    Path((campaign, table)): Path<(CampaignId, TableId)>,
+    headers: HeaderMap,
+    Form(form): Form<TableForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let change = encounter_service::TableChange {
+            name: Some(form.name),
+            description: Some(form.description),
+        };
+        encounter_service::update_table(conn, actor, table, &change)?;
+        Ok(encounter_table_url(campaign, table))
+    })
+}
+
+async fn delete_encounter_table(
+    State(state): State<AppState>,
+    Path((campaign, table)): Path<(CampaignId, TableId)>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        encounter_service::delete_table(conn, actor, table)?;
+        Ok(encounters_url(campaign))
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct EntryForm {
+    text: String,
+    weight: String,
+}
+
+impl EntryForm {
+    fn weight(&self) -> ServiceResult<u32> {
+        self.weight
+            .trim()
+            .parse()
+            .map_err(|_| ServiceError::BadRequest("the weight is a whole number".to_string()))
+    }
+}
+
+async fn add_encounter_entry(
+    State(state): State<AppState>,
+    Path((campaign, table)): Path<(CampaignId, TableId)>,
+    headers: HeaderMap,
+    Form(form): Form<EntryForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let new = encounter_service::NewEntry {
+            weight: Some(form.weight()?),
+            text: form.text,
+        };
+        encounter_service::add_entry(conn, actor, table, &new)?;
+        Ok(encounter_table_url(campaign, table))
+    })
+}
+
+async fn update_encounter_entry(
+    State(state): State<AppState>,
+    Path((campaign, entry)): Path<(CampaignId, EntryId)>,
+    headers: HeaderMap,
+    Form(form): Form<EntryForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let change = encounter_service::EntryChange {
+            weight: Some(form.weight()?),
+            text: Some(form.text),
+        };
+        let entry = encounter_service::update_entry(conn, actor, entry, &change)?;
+        Ok(encounter_table_url(campaign, entry.table))
+    })
+}
+
+async fn delete_encounter_entry(
+    State(state): State<AppState>,
+    Path((campaign, entry)): Path<(CampaignId, EntryId)>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let table = encounter_service::entry(conn, actor, entry)?.table;
+        encounter_service::delete_entry(conn, actor, entry)?;
+        Ok(encounter_table_url(campaign, table))
     })
 }

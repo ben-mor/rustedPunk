@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ rolled.table_name }} · Encounters{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/encounters">Encounters</a>{% endblock %}
+{% block content %}
+<div hx-boost="false">
+<h1>{{ rolled.text }}</h1>
+<p><a href="/campaigns/{{ campaign.id.0 }}/encounters/tables/{{ rolled.table }}">{{ rolled.table_name }}</a>:
+rolled {{ rolled.roll }} of {{ rolled.total }}.</p>
+{% if let Some(nsc) = rolled.nsc %}
+<h2>NSC</h2>
+<p><a href="/campaigns/{{ campaign.id.0 }}/objects/{{ nsc.id }}">{{ nsc.name }}</a>{% if !nsc.role.is_empty() %}, {{ nsc.role }}{% endif %}, {{ nsc.age }} years</p>
+{% endif %}
+{% if let Some(news) = rolled.news %}
+<h2>What people at {{ news.place.name }} know ({{ news.month }}, the newest {{ news_shown }})</h2>
+{% let entries = news.known %}
+{% include "news_known.html" %}
+{% for carrier in news.carriers_here %}
+<h3><a href="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ carrier.carrier }}">{{ carrier.name }}</a> is here ({{ carrier.arrive }} to {{ carrier.depart }}) and brings</h3>
+{% let entries = carrier.brings %}
+{% include "news_known.html" %}
+{% endfor %}
+<p><a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}?month={{ news.month }}">All news there</a></p>
+{% endif %}
+<h2>Again</h2>
+{% include "encounter_roll_form.html" %}
+</div>
+{% endblock %}

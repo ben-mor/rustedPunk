@@ -31,7 +31,21 @@ const USAGE: &str = "usage: rusted-punk-server            start the server (loca
                                        [--days DAYS]
                                        connect two places or change the connection
                                        (what is not given stays as it was)
-       rusted-punk-server news disconnect PLACE PLACE";
+       rusted-punk-server news disconnect PLACE PLACE
+       rusted-punk-server encounters seed [FILE.toml]
+                                       load the starter encounter tables (or
+                                       those of FILE) the campaign does not have yet
+       rusted-punk-server encounters tables
+                                       list the encounter tables with their numbers
+       rusted-punk-server encounters show TABLE
+                                       a table's entries with numbers, weights, rolls
+       rusted-punk-server encounters roll TABLE [--nsc] [--name NAME] [--role ROLE]
+                                       [--place PLACE] [--month YYYY-MM]
+                                       roll an encounter, optionally with a kept
+                                       GM-only NSC and the news at PLACE
+       rusted-punk-server encounters entry add TABLE TEXT [--weight N]
+       rusted-punk-server encounters entry delete ENTRY
+                                       add or remove an entry (TABLE: name or number)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -78,6 +92,7 @@ async fn main() -> ExitCode {
             news_connect(a, b, rest)
         }
         [news, command, a, b] if news == "news" && command == "disconnect" => news_disconnect(a, b),
+        [enc, rest @ ..] if enc == "encounters" => encounters(rest),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -470,6 +485,151 @@ fn news_disconnect(a: &str, b: &str) -> CommandResult {
     news::service::delete_link(&conn, &actor, a.id, b.id)?;
     println!("{} and {} are no longer connected", a.name, b.name);
     Ok(())
+}
+
+fn encounters(args: &[String]) -> CommandResult {
+    use rusted_punk_server::encounters::service as enc;
+    let (conn, actor) = local_gm_actor()?;
+    match args {
+        [seed] if seed == "seed" => print_seed(&enc::seed(&conn, &actor, None)?),
+        [seed, file] if seed == "seed" => {
+            let text = std::fs::read_to_string(file)?;
+            print_seed(&enc::seed(&conn, &actor, Some(&text))?)
+        }
+        [tables] if tables == "tables" => {
+            let tables = enc::tables(&conn, &actor)?;
+            if tables.is_empty() {
+                println!("no encounter tables yet; load the starter tables with `encounters seed`");
+            }
+            for t in tables {
+                println!(
+                    "{:>4}  {} ({} entries, roll 1–{}){}",
+                    t.id,
+                    t.name,
+                    t.entries.len(),
+                    t.total_weight(),
+                    if t.description.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", t.description)
+                    }
+                );
+            }
+        }
+        [show, table] if show == "show" => print_table(&enc::find_table(&conn, &actor, table)?),
+        [roll, table, rest @ ..] if roll == "roll" => {
+            let (plain, opts) = options(
+                rest,
+                &["--name", "--role", "--place", "--month"],
+                &["--nsc"],
+            )?;
+            if !plain.is_empty() {
+                return Err(USAGE.into());
+            }
+            let table = enc::find_table(&conn, &actor, table)?;
+            let place = match opts.get("--place") {
+                Some(place) => Some(news::service::find_place(&conn, &actor, place)?.id),
+                None => None,
+            };
+            let wants_nsc = ["--nsc", "--name", "--role"]
+                .iter()
+                .any(|o| opts.contains_key(o));
+            let request = enc::RollRequest {
+                table: table.id,
+                nsc: wants_nsc.then(|| enc::NscRequest {
+                    name: opts.get("--name").unwrap_or(&"").to_string(),
+                    role: opts.get("--role").unwrap_or(&"").to_string(),
+                }),
+                place,
+                month: opts.get("--month").map(|m| m.parse()).transpose()?,
+            };
+            let rolled = enc::roll(&conn, &actor, &request, &mut rusted_punk::RandomRoller)?;
+            print_rolled(&rolled);
+        }
+        [entry, add, table, text, rest @ ..] if entry == "entry" && add == "add" => {
+            let (plain, opts) = options(rest, &["--weight"], &[])?;
+            if !plain.is_empty() {
+                return Err(USAGE.into());
+            }
+            let table = enc::find_table(&conn, &actor, table)?;
+            let new = enc::NewEntry {
+                text: text.clone(),
+                weight: opts.get("--weight").map(|w| w.parse()).transpose()?,
+            };
+            enc::add_entry(&conn, &actor, table.id, &new)?;
+            print_table(&enc::table(&conn, &actor, table.id)?);
+        }
+        [entry, delete, id] if entry == "entry" && delete == "delete" => {
+            let id = rusted_punk_server::encounters::EntryId(id.parse()?);
+            let table = enc::entry(&conn, &actor, id)?.table;
+            enc::delete_entry(&conn, &actor, id)?;
+            print_table(&enc::table(&conn, &actor, table)?);
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+fn print_seed(report: &rusted_punk_server::encounters::seed::SeedReport) {
+    for name in &report.added {
+        println!("added    {name}");
+    }
+    for name in &report.skipped {
+        println!("kept     {name} (the campaign already has a table of that name)");
+    }
+}
+
+fn print_table(table: &rusted_punk_server::encounters::Table) {
+    println!("{} (roll 1–{})", table.name, table.total_weight());
+    let mut upto = 0;
+    for entry in &table.entries {
+        let first = upto + 1;
+        upto += entry.weight;
+        println!(
+            "  entry {:>5}  {:>4}–{:<4} {}",
+            entry.id, first, upto, entry.text
+        );
+    }
+}
+
+fn print_rolled(rolled: &rusted_punk_server::encounters::service::Rolled) {
+    println!(
+        "{} ({} of {})",
+        rolled.table_name, rolled.roll, rolled.total
+    );
+    println!("  {}", rolled.text);
+    if let Some(nsc) = &rolled.nsc {
+        let role = if nsc.role.is_empty() {
+            "no role"
+        } else {
+            &nsc.role
+        };
+        println!(
+            "NSC {:?}, {role}, {} years: kept as GM-only NSC {}",
+            nsc.name, nsc.age, nsc.id
+        );
+    }
+    if let Some(news) = &rolled.news {
+        println!("people at {} know in {}:", news.place.name, news.month);
+        if news.known.is_empty() {
+            println!("  nothing yet");
+        }
+        for k in &news.known {
+            println!(
+                "  {}, {}: {} ({})",
+                k.known.month, k.origin_name, k.known.text, k.how
+            );
+        }
+        for c in &news.carriers_here {
+            println!(
+                "  {} is here ({} to {}) and brings:",
+                c.name, c.arrive, c.depart
+            );
+            for k in &c.brings {
+                println!("    {}, {}: {}", k.known.month, k.origin_name, k.known.text);
+            }
+        }
+    }
 }
 
 async fn shutdown_signal() {

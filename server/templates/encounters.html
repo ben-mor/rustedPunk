@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Encounters · {{ campaign.name }}{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a>{% endblock %}
+{% block content %}
+{#- Forms post without htmx: a boosted form would swallow a refused change (400) silently. #}
+<div hx-boost="false">
+<h1>Random encounters</h1>
+{% if tables.is_empty() %}
+<p>No encounter tables yet.</p>
+{% else %}
+<h2>Roll</h2>
+{% include "encounter_roll_form.html" %}
+<h2>Tables</h2>
+<p>An entry's chance is its weight over the table's total. A table name in
+braces inside an entry, such as <code>{Names}</code>, rolls on that table.</p>
+<table>
+<tr><th>Table</th><th>Entries</th><th>Total</th><th>Where and when</th></tr>
+{% for t in tables %}
+<tr>
+  <td><a href="/campaigns/{{ campaign.id.0 }}/encounters/tables/{{ t.id }}">{{ t.name }}</a></td>
+  <td>{{ t.entries.len() }}</td>
+  <td>{{ t.total_weight() }}</td>
+  <td>{{ t.description }}</td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Add a table</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/tables">
+  <label>Name <input name="name" required></label>
+  <label>Where and when <input name="description" size="40"></label>
+  <button>Add</button>
+</form>
+<h2>Starter tables</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/seed">
+  <button>Load the starter tables</button>
+</form>
+<p>Adds the tables of the repository's <code>data/encounters.toml</code> that
+this campaign does not have yet (road, night camp, settlement, ruins,
+railway, and building blocks such as names and motives). Tables you already
+have, by name, stay as they are.</p>
+</div>
+{% endblock %}

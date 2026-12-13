@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ table.name }} · Encounters{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/encounters">Encounters</a>{% endblock %}
+{% block content %}
+<div hx-boost="false">
+<h1>{{ table.name }}</h1>
+{% if !table.description.is_empty() %}<p>{{ table.description }}</p>{% endif %}
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/roll">
+  <input type="hidden" name="table" value="{{ table.id }}">
+  <button>Roll on this table</button>
+</form>
+{% if table.entries.is_empty() %}
+<p>No entries yet.</p>
+{% else %}
+<p>Total weight {{ table.total_weight() }}: the roll is 1 to {{ table.total_weight() }}.</p>
+<table>
+<tr><th>Roll</th><th>Entry</th><th>Weight</th><th>Chance</th><th></th></tr>
+{% for row in rows %}
+<tr>
+  <td>{{ row.range }}</td>
+  <td><textarea name="text" rows="2" cols="60" form="entry-{{ row.entry.id }}" required>{{ row.entry.text }}</textarea></td>
+  <td><input type="number" name="weight" min="1" value="{{ row.entry.weight }}" form="entry-{{ row.entry.id }}" style="width: 4em" required></td>
+  <td>{{ row.chance }}</td>
+  <td>
+    <form id="entry-{{ row.entry.id }}" method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/entries/{{ row.entry.id }}" style="display: inline"><button>Save</button></form>
+    <form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/entries/{{ row.entry.id }}/delete" style="display: inline"><button>Delete</button></form>
+  </td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Add an entry</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/tables/{{ table.id }}/entries">
+  <textarea name="text" rows="2" cols="60" required></textarea>
+  <label>Weight <input type="number" name="weight" min="1" value="1" style="width: 4em" required></label>
+  <button>Add</button>
+</form>
+<p>Short and flexible works best. A table name in braces, such as
+<code>{Names}</code> or <code>{Motive}</code>, rolls on that table.</p>
+<h2>Rename or delete</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/tables/{{ table.id }}">
+  <label>Name <input name="name" value="{{ table.name }}" required></label>
+  <label>Where and when <input name="description" value="{{ table.description }}" size="40"></label>
+  <button>Save</button>
+</form>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/encounters/tables/{{ table.id }}/delete"
+      onsubmit="return confirm('Delete this table and its {{ table.entries.len() }} entries?')">
+  <button>Delete table</button>
+</form>
+</div>
+{% endblock %}

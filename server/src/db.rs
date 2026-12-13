@@ -36,6 +36,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0005_news_link_distance",
         sql: include_str!("../migrations/0005_news_link_distance.sql"),
     },
+    Migration {
+        name: "0006_encounters",
+        sql: include_str!("../migrations/0006_encounters.sql"),
+    },
 ];
 
 #[derive(Debug)]

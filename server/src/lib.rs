@@ -6,6 +6,7 @@ pub mod api;
 pub mod app;
 pub mod config;
 pub mod db;
+pub mod encounters;
 pub mod local;
 pub mod model;
 pub mod news;
