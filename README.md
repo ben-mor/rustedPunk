@@ -45,6 +45,7 @@ cargo run -p rusted-punk-server -- news import /path/to/events.gnumeric
 
 Places and the connections between them (news delay, km, travel days) can be added and changed on the place pages or with `news place add|edit|delete` and `news connect`; news only pass between connected places.
 Travellers (trains, expeditions, …) carry news; enter where each one will be when on its page in the news tracker or with `news stop add TRAVELLER PLACE ARRIVE [DEPART]`.
+Each event has a newsworthiness (default 5): one less per connection or traveller leg, and at 0 the news stop; set it on the place page or with `news event edit EVENT --worth N`.
 Details, trains and the JSON API for agents: [docs/manifests/news.md](docs/manifests/news.md).
 
 Random encounters (also linked from the campaign page) start from the starter tables in `data/encounters.toml`; after loading they are edited in the browser:

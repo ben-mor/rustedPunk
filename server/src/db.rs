@@ -44,6 +44,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0007_loot",
         sql: include_str!("../migrations/0007_loot.sql"),
     },
+    // Its version here is 8, not 6 as on the news branch: databases that
+    // already ran 0006_encounters and 0007_loot must keep their numbering.
+    Migration {
+        name: "0006_news_newsworthiness",
+        sql: include_str!("../migrations/0006_news_newsworthiness.sql"),
+    },
 ];
 
 #[derive(Debug)]

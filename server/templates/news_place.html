@@ -21,10 +21,30 @@
 <form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/events">
   <label>Month <input name="month" value="{{ news.month }}" placeholder="YYYY-MM" size="8"></label>
   <label>What happened <input name="text" size="60"></label>
+  <label>Newsworthiness <input type="number" min="0" name="newsworthiness" value="5" size="3"></label>
   <button>Add</button>
 </form>
 {#- Forms post without htmx: a boosted form would swallow a refused change (400) silently. #}
 <div hx-boost="false">
+<h2>Events here</h2>
+<p>Newsworthiness: how many hops the news travel. Each connection to another
+place and each leg of a traveller costs one; at 0 they stay here. The way
+between a place and its sub-areas is free.</p>
+{% if events.is_empty() %}
+<p>None yet.</p>
+{% else %}
+<table>
+<tr><th>Month</th><th>What</th><th>Newsworthiness</th><th></th></tr>
+{% for e in events %}
+<tr>
+  <td>{{ e.month }}</td>
+  <td>{{ e.text }}</td>
+  <td><input type="number" min="0" name="newsworthiness" value="{{ e.newsworthiness }}" form="event-{{ e.id }}" size="3"></td>
+  <td><form id="event-{{ e.id }}" method="post" action="/campaigns/{{ campaign.id.0 }}/news/events/{{ e.id }}" style="display: inline"><input type="hidden" name="month" value="{{ news.month }}"><button>Save</button></form></td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
 <h2>Connections</h2>
 <p>News pass only along connections: known here, they are known at the other
 end the given number of months later. Distance and travel days are for

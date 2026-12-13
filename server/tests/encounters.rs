@@ -33,7 +33,7 @@ fn setup() -> Setup {
         .unwrap()
         .id;
     let month: Month = "2001-03".parse().unwrap();
-    news_store::create_event(&conn, campaign, place, month, "Well ran dry").unwrap();
+    news_store::create_event(&conn, campaign, place, month, "Well ran dry", 5).unwrap();
     let gm_state = AppState::new(conn, gm);
     Setup {
         player: gm_state.acting_as(player),

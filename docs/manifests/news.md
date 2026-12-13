@@ -1,6 +1,6 @@
 # news
 
-**Code:** `server/src/news/` (in `rusted-punk-server`), `server/migrations/0003_news.sql`, `0004_news_stop_ids.sql` and `0005_news_link_distance.sql`, `server/templates/news*.html` · **Depends on:** `server` (campaigns, `authorize`, service errors), `flate2` and `roxmltree` for the import · **Used by:** the GM, by hand and together with AI agents (JSON API).
+**Code:** `server/src/news/` (in `rusted-punk-server`), `server/migrations/0003_news.sql`, `0004_news_stop_ids.sql`, `0005_news_link_distance.sql` and `0006_news_newsworthiness.sql`, `server/templates/news*.html` · **Depends on:** `server` (campaigns, `authorize`, service errors), `flate2` and `roxmltree` for the import · **Used by:** the GM, by hand and together with AI agents (JSON API).
 
 ## Purpose
 
@@ -54,6 +54,9 @@ on the local GM's first campaign, like `import`.
 | `news place delete PLACE` | Delete the place with its events, connections and traveller stops; refused while it has sub-areas |
 | `news connect PLACE PLACE [--delay MONTHS] [--km KM] [--days DAYS]` | Connect two places or change their connection; what is not given stays as it was (new: delay 0, no distance) |
 | `news disconnect PLACE PLACE` | Remove the connection |
+| `news events [PLACE]` | Every event (of the place) with its number, month, place and newsworthiness |
+| `news event add PLACE YYYY-MM TEXT [--worth N]` | A new event; newsworthiness `N`, default 5 |
+| `news event edit EVENT --worth N` | Change how far the news of event number `EVENT` travel |
 | `news travellers` | Every traveller with its stops (number, arrival, departure, place) |
 | `news stop add TRAVELLER PLACE ARRIVE [DEPART]` | The traveller is at the place from `ARRIVE` to `DEPART` (`YYYY-MM-DD`; without `DEPART` it passes through that day). A new traveller name creates the traveller; names ignore case |
 
@@ -74,9 +77,10 @@ number then.
 | `POST places` `{name, parent, attributes}` | 201 with the place; `parent` (for a sub-area, which gets a connection to it with delay 0) and `attributes` may be left out |
 | `PATCH places/{p}` `{name, parent, attributes}` | Any of them; `"parent": null` moves it to the top. Refused if it would lie inside itself |
 | `DELETE places/{p}` | 204; deletes its events, connections and traveller stops (and its station on a line). 400 while it has sub-areas |
-| `POST events` `{place, month, text}` | 201 with the event |
+| `POST events` `{place, month, text, newsworthiness}` | 201 with the event; `newsworthiness` may be left out (5) |
+| `PATCH events/{id}` `{newsworthiness}` | The changed event |
 | `DELETE events/{id}` | 204 |
-| `GET events/{id}/spread` | `[{place, name, since, via}]`, earliest first |
+| `GET events/{id}/spread` | `[{place, name, since, via, left}]`, earliest first; `left` is what is left of the newsworthiness when the place first hears of it |
 | `PUT links` `{a, b, delay_months, km, travel_days}` | Add a connection or replace its values; all but `a` and `b` may be left out (delay 0, distance unknown) |
 | `DELETE links/{a}/{b}` | 204; either order |
 | `POST trains` `{carrier, line, from, to, arrive}` | Same as `news train`; 201 with the carrier |
@@ -95,7 +99,9 @@ traveller cannot be in two places at once; leaving one place and arriving at
 the next on the same day is fine). A train run is refused as a whole if one
 of its stops overlaps.
 
-A known event is `{event, origin, origin_name, month, text, since, via, how}`:
+A known event is `{event, origin, origin_name, month, text, newsworthiness,
+since, via, left, how}`: `newsworthiness` is the event's, `left` the most of
+it that has reached the place by the month (for a carrier: on arrival);
 `how` is readable ("happened here", "from X", "with Train 1 from X"), `via`
 the same as data: `{"how": "origin"}`, `{"how": "link", "from": place}` or
 `{"how": "carrier", "carrier": id, "from": place}`.
@@ -103,8 +109,9 @@ the same as data: `{"how": "origin"}`, `{"how": "link", "from": place}` or
 | HTML (`web.rs`) | |
 |---|---|
 | `GET /campaigns/{c}/news[?month=]` | Places as a tree with how many events each knows in the month, attributes, carriers |
-| `GET /campaigns/{c}/news/places/{p}[?month=]` | What people there know (month, where, what, since when and how), carriers present with what they bring, previous/next month, a form to add an event |
-| `POST /campaigns/{c}/news/places/{p}/events` | The form (`month`, `text`); refused if `Origin` names another host |
+| `GET /campaigns/{c}/news/places/{p}[?month=]` | What people there know (month, where, what, since when and how, newsworthiness left of the event's), carriers present with what they bring, previous/next month, a form to add an event, the events that happened there with their newsworthiness as small forms |
+| `POST /campaigns/{c}/news/places/{p}/events` | The form (`month`, `text`, `newsworthiness`, empty: 5); refused if `Origin` names another host |
+| `POST /campaigns/{c}/news/events/{e}` | Form `newsworthiness` (and `month`, to come back to): change it, then back to the event's place |
 | `POST /campaigns/{c}/news/places` | Form `name`, `parent` (empty: top level), `attributes`: new place, then to its page |
 | `POST /campaigns/{c}/news/places/{p}` | Same fields: change the place |
 | `POST /campaigns/{c}/news/places/{p}/delete` | Delete it (the button asks first, naming what goes with it), then to the overview |
@@ -119,7 +126,7 @@ the same as data: `{"how": "origin"}`, `{"how": "link", "from": place}` or
 | `POST /campaigns/{c}/news/stops/{s}/delete` | Delete the stop |
 
 All form posts are refused if `Origin` names another host. The traveller,
-place and connection forms post without htmx boosting, so a refused change
+place, connection and newsworthiness forms post without htmx boosting, so a refused change
 shows its error page instead of silently doing nothing.
 
 ### Modules
@@ -127,7 +134,7 @@ shows its error page instead of silently doing nothing.
 | Module | What it holds |
 |---|---|
 | `news` | `Month` (`YYYY-MM`), `Day` (`YYYY-MM-DD`, own calendar code, no date crate), ids, `Place`, `Event`, `Link` (a connection), `Carrier` (a traveller), `Stop` (stored, with id), `StopTimes` (place, arrive, optional depart; input and overlap check), `World` (`is_within` for sub-areas), `tree_order` |
-| `news::spread` | `spread(world, origin, month)`, `knowledge(world, place, month)`, `known_counts`, `carried(world, carrier, stop)`; pure |
+| `news::spread` | `spread(world, event)`, `knowledge(world, place, month)`, `known_counts`, `carried(world, carrier, stop)`; pure |
 | `news::train` | `Line`, `Station`, `Line::schedule(from, to, arrive)`; pure |
 | `news::gnumeric` | Reads the cells of a `.gnumeric` file (gzip + XML); pure |
 | `news::import` | `plan(sheets)` (pure) and `apply(conn, campaign, plan, km_per_day)` (one transaction) |
@@ -152,8 +159,26 @@ knows it by month `t`:
   arrival (then departure), whatever order the GM entered them in. A carrier never brings news backwards along its route, and news
   that reach a place after the carrier left miss it.
 
-`spread` finds the earliest month for every place (shortest path over months;
-both rules only move forward in time) and remembers how it got there.
+**Newsworthiness** (Ben, 2026-12-13): every event has one, an integer the GM
+sets (the program never guesses it); new and imported events get 5, since
+most news travel about five stations along a train line. It drops by one
+per **hop**, and at 0 the news stop travelling:
+
+- crossing a connection between two places is one hop;
+- each leg of a traveller from one stop to the next is one hop (a train that
+  takes news three stops on uses three);
+- the connection between a place and its own sub-area (its direct parent or
+  child) is **no hop**, whatever its delay: the news pass it even at 0, so a
+  city and its quarters know the same. A 0 event (weather such as a winter)
+  thus stays within its city.
+
+`spread` finds the earliest month for every place and remembers how it got
+there and what is left. A place may hear of an event early with little left
+(by a long way) and later with more (by a shorter but slower one), and only
+the latter may get further; so the search keeps, per place, every arrival
+that no other beats in both month and newsworthiness left (a shortest-path
+search over month, place and what is left; both rules only move forward in
+time).
 "What do people at X know in month M" is every event that reached X by M,
 newest first. A carrier at X in M brings everything it took on at earlier
 stops.
@@ -178,7 +203,9 @@ station.
   From row 2 on each row is a place: column B the name, indented with spaces
   for a sub-area of the place above (deeper indentation, deeper level);
   column A its attributes; each month cell one event; empty cells and `-` are
-  nothing. Each sub-area gets a link to its parent, delay 0.
+  nothing. Each sub-area gets a link to its parent, delay 0. Events get
+  newsworthiness 5, except a cell whose whole text is `Winter` (any case):
+  0, as nobody elsewhere cares that others had winter too.
 - **Second sheet, a train line.** A1 the line's name; each row with a name in
   A and a number in B is a station (B = km from the first station); the stay
   in days comes from the column headed `Aufenthalt` or `Stay` (else E). The
@@ -217,8 +244,10 @@ station.
 
 ## Persistence
 
-Tables (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`): `news_places` (parent, name, attributes,
-position), `news_events` (place, month, text), `news_links` (place pair stored
+Tables (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`, `0006_news_newsworthiness`): `news_places` (parent, name, attributes,
+position), `news_events` (place, month, text, `newsworthiness`; `0006` gave
+existing events 5 and those whose text is `Winter` 0, as the import does),
+`news_links` (place pair stored
 once with `place_a < place_b`, `delay_months`, optional `km` and
 `travel_days`), `news_carriers` (travellers), `news_stops`
 (own id, place, arrive/depart day; `0004` replaced the earlier position
@@ -229,8 +258,9 @@ column, keeping existing stops), `news_lines` (`km_per_day`),
 ## Tests
 
 `cargo test -p rusted-punk-server news` (calendar, spreading over links and
-travellers, train schedules, storage incl. campaign separation and the stop
-migration, Gnumeric reading, the import on an invented fixture, the service
+travellers, newsworthiness per hop and its free sub-area links, a later
+arrival with more left, train schedules, storage incl. campaign separation and the stop
+and newsworthiness migrations, Gnumeric reading, the import on an invented fixture (winter cells get 0), the service
 incl. overlapping stops, editing and deleting places, cycles, connections
 with distance) and `server/tests/news.rs` (both front doors: the GM
 reads and writes, places, connections, travellers and their stops through
@@ -240,9 +270,9 @@ origins).
 
 ## Known gaps
 
-- No HTML forms yet for train runs or for editing or deleting events; the
-  JSON API and the commands cover trains and deleting events. Events cannot
-  be edited yet, only deleted and added again.
+- No HTML forms yet for train runs or for deleting events; the JSON API and
+  the commands cover trains, the API deleting events. Of an event only the
+  newsworthiness can be changed; text, month and place need delete and add.
 - Place names need not be unique (several sub-areas may be called "Near");
   the commands then want the place's number.
 - Train schedules are not read from the sheet's formulas, and there is no
