@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Loot · {{ campaign.name }}{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/loot">Loot</a>{% endblock %}
+{% block content %}
+<div hx-boost="false">
+<h1>{% if let Some(name) = rolled.place_type_name %}Found at: {{ name }}{% else %}Found{% endif %}</h1>
+<table>
+<tr><th>Item</th><th>Category</th><th>Roll</th></tr>
+{% for found in rolled.items %}
+<tr>
+  <td>{{ found.text }}</td>
+  <td><a href="/campaigns/{{ campaign.id.0 }}/loot/categories/{{ found.category }}">{{ found.category_name }}</a></td>
+  <td>{{ found.roll }} of {{ found.total }}</td>
+</tr>
+{% endfor %}
+</table>
+<h2>Again</h2>
+{% include "loot_roll_form.html" %}
+</div>
+{% endblock %}

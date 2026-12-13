@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Loot · {{ campaign.name }}{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a>{% endblock %}
+{% block content %}
+{#- Forms post without htmx: a boosted form would swallow a refused change (400) silently. #}
+<div hx-boost="false">
+<h1>Loot</h1>
+{% if categories.is_empty() %}
+<p>No loot list yet.</p>
+{% else %}
+<h2>Roll</h2>
+{% include "loot_roll_form.html" %}
+<p>Each item is rolled on its own. A place type first picks a category by its
+weights, then an item of it; categories it does not list are never found
+there.</p>
+<h2>Place types</h2>
+{% if place_types.is_empty() %}
+<p>None yet.</p>
+{% else %}
+<table>
+<tr><th>Place type</th><th>What it is</th><th>Categories</th></tr>
+{% for row in place_types %}
+<tr>
+  <td><a href="/campaigns/{{ campaign.id.0 }}/loot/place-types/{{ row.place_type.id }}">{{ row.place_type.name }}</a></td>
+  <td>{{ row.place_type.description }}</td>
+  <td>{% if row.shares.is_empty() %}nothing to find yet{% else %}{{ row.shares }}{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Categories</h2>
+<table>
+<tr><th>Category</th><th>Items</th><th>Total weight</th></tr>
+{% for c in categories %}
+<tr>
+  <td><a href="/campaigns/{{ campaign.id.0 }}/loot/categories/{{ c.id }}">{{ c.name }}</a></td>
+  <td>{{ c.items.len() }}</td>
+  <td>{{ c.total_weight() }}</td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Add</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/categories">
+  <label>Category <input name="name" required></label>
+  <button>Add category</button>
+</form>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/place-types">
+  <label>Place type <input name="name" required></label>
+  <label>What it is <input name="description" size="40"></label>
+  <button>Add place type</button>
+</form>
+<h2>Starter list</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/seed">
+  <button>Load the starter list</button>
+</form>
+<p>Adds the categories and place types of the repository's
+<code>data/loot.toml</code> that this campaign does not have yet: the old
+weighted item list in ten categories, and place types such as apartment,
+library, park, workshop, vehicle and corpse. What you already have, by name,
+stays as it is.</p>
+</div>
+{% endblock %}

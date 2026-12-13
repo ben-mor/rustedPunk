@@ -33,6 +33,18 @@
 //!   `.../encounters/tables/{id}/delete`, `.../encounters/tables/{id}/entries`
 //!   (`text`, `weight`; add), `.../encounters/entries/{id}` (same fields,
 //!   edit), `.../encounters/entries/{id}/delete`.
+//! - Loot (#38, GM only, in `web/loot.rs`): `GET /campaigns/{campaign}/loot`
+//!   (roll form, place types, categories), `GET .../loot/categories/{id}`
+//!   (its items as forms), `GET .../loot/place-types/{id}` (its category
+//!   weights as one form). Form posts: `.../loot/roll` (`place_type`,
+//!   `count`; shows the result), `.../loot/seed`, `.../loot/categories`
+//!   (`name`), `.../loot/categories/{id}` (`name`), `.../categories/{id}/delete`,
+//!   `.../categories/{id}/items` (`text`, `weight`), `.../loot/items/{id}`
+//!   (`text`, `weight`, `category`), `.../loot/items/{id}/delete`,
+//!   `.../loot/place-types` and `.../loot/place-types/{id}` (`name`,
+//!   `description`, `weight_{category}`), `.../place-types/{id}/delete`.
+
+mod loot;
 
 use crate::app::AppState;
 use crate::encounters::{self, service as encounter_service, EntryId, TableId};
@@ -111,6 +123,7 @@ pub fn routes() -> Router<AppState> {
             post(delete_stop),
         )
         .merge(encounter_routes())
+        .merge(loot::routes())
 }
 
 #[derive(Template)]

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>{{ campaign.name }}</h1>
 <p>You are {% if role == Role::Gm %}the GM{% else %}a player{% endif %} here.</p>
-{% if role == Role::Gm %}<p><a href="/campaigns/{{ campaign.id.0 }}/news">News tracker</a> · <a href="/campaigns/{{ campaign.id.0 }}/encounters">Random encounters</a></p>{% endif %}
+{% if role == Role::Gm %}<p><a href="/campaigns/{{ campaign.id.0 }}/news">News tracker</a> · <a href="/campaigns/{{ campaign.id.0 }}/encounters">Random encounters</a> · <a href="/campaigns/{{ campaign.id.0 }}/loot">Loot</a></p>{% endif %}
 <h2>Characters</h2>
 {% let objects = characters %}
 {% include "object_list.html" %}

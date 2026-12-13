@@ -57,5 +57,14 @@ cargo run -p rusted-punk-server -- encounters roll "Road by day" --nsc --place P
 
 A roll can also generate an NSC (kept GM-only in the campaign) and list what people at a place know. Details and the JSON API: [docs/manifests/encounters.md](docs/manifests/encounters.md).
 
+Loot (also linked from the campaign page) starts from the starter list in `data/loot.toml`: the old weighted item list in categories, and place types (library, park, workshop, …) that weight the categories. After loading, everything is edited in the browser:
+
+```bash
+cargo run -p rusted-punk-server -- loot seed
+cargo run -p rusted-punk-server -- loot roll Library -n 5
+```
+
+Details and the JSON API: [docs/manifests/loot.md](docs/manifests/loot.md).
+
 # Documentation
 Component manifests: [docs/manifests/](docs/manifests/README.md)
