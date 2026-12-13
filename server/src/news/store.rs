@@ -3,7 +3,8 @@
 
 use super::train::{Line, Station};
 use super::{
-    Carrier, CarrierId, Day, Event, EventId, LineId, Link, Month, Place, PlaceId, Stop, World,
+    Carrier, CarrierId, Day, Event, EventId, LineId, Link, Month, Place, PlaceId, Stop, StopId,
+    StopTimes, World,
 };
 use crate::model::CampaignId;
 use crate::repo::{RepoError, RepoResult};
@@ -99,10 +100,7 @@ pub fn delete_event(conn: &Connection, campaign: CampaignId, id: EventId) -> Rep
         "DELETE FROM news_events WHERE campaign_id = ?1 AND id = ?2",
         params![campaign.0, id.0],
     )?;
-    if changed == 0 {
-        return Err(RepoError::NotFound);
-    }
-    Ok(())
+    found(changed)
 }
 
 /// Adds the link or changes its delay. Order of `a` and `b` does not matter.
@@ -153,35 +151,129 @@ pub fn carrier_named(conn: &Connection, campaign: CampaignId, name: &str) -> Rep
     Ok(CarrierId(id))
 }
 
-/// Appends stops to the end of the carrier's itinerary.
-pub fn append_stops(
+/// A new traveller without stops. Fails on a name the campaign already has.
+pub fn create_carrier(conn: &Connection, campaign: CampaignId, name: &str) -> RepoResult<Carrier> {
+    conn.execute(
+        "INSERT INTO news_carriers (campaign_id, name) VALUES (?1, ?2)",
+        params![campaign.0, name],
+    )?;
+    Ok(Carrier {
+        id: CarrierId(conn.last_insert_rowid()),
+        name: name.to_string(),
+        stops: Vec::new(),
+    })
+}
+
+pub fn rename_carrier(
     conn: &Connection,
     campaign: CampaignId,
-    carrier: CarrierId,
-    stops: &[Stop],
+    id: CarrierId,
+    name: &str,
 ) -> RepoResult<()> {
-    let next: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(position), 0) + 1 FROM news_stops WHERE carrier_id = ?1",
-        [carrier.0],
-        |row| row.get(0),
+    let changed = conn.execute(
+        "UPDATE news_carriers SET name = ?3 WHERE campaign_id = ?1 AND id = ?2",
+        params![campaign.0, id.0, name],
     )?;
-    let mut stmt = conn.prepare(
-        "INSERT INTO news_stops (campaign_id, carrier_id, position, place_id, arrive_day, depart_day)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    found(changed)
+}
+
+/// Deletes the traveller with all its stops.
+pub fn delete_carrier(conn: &Connection, campaign: CampaignId, id: CarrierId) -> RepoResult<()> {
+    let changed = conn.execute(
+        "DELETE FROM news_carriers WHERE campaign_id = ?1 AND id = ?2",
+        params![campaign.0, id.0],
     )?;
-    for (n, stop) in stops.iter().enumerate() {
-        stmt.execute(params![
-            campaign.0,
-            carrier.0,
-            next + n as i64,
-            stop.place.0,
-            stop.arrive.0,
-            stop.depart.0
-        ])?;
+    found(changed)
+}
+
+fn found(changed: usize) -> RepoResult<()> {
+    if changed == 0 {
+        return Err(RepoError::NotFound);
     }
     Ok(())
 }
 
+/// Adds stops to the carrier. Its stops are kept in date order, so it does
+/// not matter where they fit in.
+pub fn add_stops(
+    conn: &Connection,
+    campaign: CampaignId,
+    carrier: CarrierId,
+    stops: &[StopTimes],
+) -> RepoResult<Vec<Stop>> {
+    let mut stmt = conn.prepare(
+        "INSERT INTO news_stops (campaign_id, carrier_id, place_id, arrive_day, depart_day)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    let mut added = Vec::with_capacity(stops.len());
+    for stop in stops {
+        stmt.execute(params![
+            campaign.0,
+            carrier.0,
+            stop.place.0,
+            stop.arrive.0,
+            stop.depart().0
+        ])?;
+        added.push(Stop {
+            id: StopId(conn.last_insert_rowid()),
+            place: stop.place,
+            arrive: stop.arrive,
+            depart: stop.depart(),
+        });
+    }
+    Ok(added)
+}
+
+pub fn update_stop(
+    conn: &Connection,
+    campaign: CampaignId,
+    id: StopId,
+    times: &StopTimes,
+) -> RepoResult<Stop> {
+    let changed = conn.execute(
+        "UPDATE news_stops SET place_id = ?3, arrive_day = ?4, depart_day = ?5
+         WHERE campaign_id = ?1 AND id = ?2",
+        params![
+            campaign.0,
+            id.0,
+            times.place.0,
+            times.arrive.0,
+            times.depart().0
+        ],
+    )?;
+    found(changed)?;
+    Ok(Stop {
+        id,
+        place: times.place,
+        arrive: times.arrive,
+        depart: times.depart(),
+    })
+}
+
+pub fn delete_stop(conn: &Connection, campaign: CampaignId, id: StopId) -> RepoResult<()> {
+    let changed = conn.execute(
+        "DELETE FROM news_stops WHERE campaign_id = ?1 AND id = ?2",
+        params![campaign.0, id.0],
+    )?;
+    found(changed)
+}
+
+/// The traveller a stop belongs to.
+pub fn carrier_of_stop(
+    conn: &Connection,
+    campaign: CampaignId,
+    id: StopId,
+) -> RepoResult<CarrierId> {
+    conn.query_row(
+        "SELECT carrier_id FROM news_stops WHERE campaign_id = ?1 AND id = ?2",
+        params![campaign.0, id.0],
+        |row| row.get(0).map(CarrierId),
+    )
+    .optional()?
+    .ok_or(RepoError::NotFound)
+}
+
+/// Travellers by name, each with its stops in date order.
 pub fn list_carriers(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Carrier>> {
     let mut stmt =
         conn.prepare("SELECT id, name FROM news_carriers WHERE campaign_id = ?1 ORDER BY name")?;
@@ -195,16 +287,17 @@ pub fn list_carriers(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<
         })?
         .collect::<Result<_, _>>()?;
     let mut stops = conn.prepare(
-        "SELECT place_id, arrive_day, depart_day FROM news_stops
-         WHERE carrier_id = ?1 ORDER BY position",
+        "SELECT id, place_id, arrive_day, depart_day FROM news_stops
+         WHERE carrier_id = ?1 ORDER BY arrive_day, depart_day, id",
     )?;
     for carrier in &mut carriers {
         carrier.stops = stops
             .query_map([carrier.id.0], |row| {
                 Ok(Stop {
-                    place: PlaceId(row.get(0)?),
-                    arrive: Day(row.get(1)?),
-                    depart: Day(row.get(2)?),
+                    id: StopId(row.get(0)?),
+                    place: PlaceId(row.get(1)?),
+                    arrive: Day(row.get(2)?),
+                    depart: Day(row.get(3)?),
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -390,35 +483,90 @@ mod tests {
         assert!(set_link(&conn, one, here.id, there.id, 0).is_err());
         assert!(create_place(&conn, one, Some(there.id), "Sub", "").is_err());
         let carrier = carrier_named(&conn, one, "Train").unwrap();
-        let stop = Stop {
-            place: there.id,
-            arrive: Day(0),
-            depart: Day(1),
-        };
-        assert!(append_stops(&conn, one, carrier, &[stop]).is_err());
+        let there_stop = StopTimes::new(there.id, Day(0), Day(1));
+        assert!(add_stops(&conn, one, carrier, &[there_stop]).is_err());
+        let here_stop = StopTimes::new(here.id, Day(0), Day(1));
+        let stop = add_stops(&conn, one, carrier, &[here_stop]).unwrap()[0];
+        assert!(update_stop(&conn, one, stop.id, &there_stop).is_err());
+        assert!(matches!(
+            update_stop(&conn, two, stop.id, &here_stop),
+            Err(RepoError::NotFound)
+        ));
+        assert!(matches!(
+            delete_stop(&conn, two, stop.id),
+            Err(RepoError::NotFound)
+        ));
+        assert!(matches!(
+            carrier_of_stop(&conn, two, stop.id),
+            Err(RepoError::NotFound)
+        ));
+        assert!(matches!(
+            delete_carrier(&conn, two, carrier),
+            Err(RepoError::NotFound)
+        ));
         assert!(load_world(&conn, two).unwrap().links.is_empty());
     }
 
     #[test]
-    fn carriers_collect_stops_in_order() {
+    fn travellers_keep_their_stops_in_date_order() {
         let (conn, campaign, _) = setup();
         let a = create_place(&conn, campaign, None, "A", "").unwrap();
         let b = create_place(&conn, campaign, None, "B", "").unwrap();
         let train = carrier_named(&conn, campaign, "Train").unwrap();
         assert_eq!(carrier_named(&conn, campaign, "Train").unwrap(), train);
-        let stop = |place, arrive| Stop {
-            place,
-            arrive: Day(arrive),
-            depart: Day(arrive + 2),
+        let times = |place, arrive| StopTimes::new(place, Day(arrive), Day(arrive + 2));
+        let first = add_stops(&conn, campaign, train, &[times(a.id, 10), times(b.id, 30)]).unwrap();
+        // Entered later, but it comes between the two.
+        let middle = add_stops(&conn, campaign, train, &[times(a.id, 20)]).unwrap()[0];
+        let places = |conn: &Connection| -> Vec<(PlaceId, i32)> {
+            list_carriers(conn, campaign).unwrap()[0]
+                .stops
+                .iter()
+                .map(|s| (s.place, s.arrive.0))
+                .collect()
         };
-        append_stops(&conn, campaign, train, &[stop(a.id, 10), stop(b.id, 20)]).unwrap();
-        append_stops(&conn, campaign, train, &[stop(a.id, 30)]).unwrap();
-        let carriers = list_carriers(&conn, campaign).unwrap();
-        assert_eq!(carriers.len(), 1);
+        assert_eq!(places(&conn), vec![(a.id, 10), (a.id, 20), (b.id, 30)]);
+
+        let moved = update_stop(&conn, campaign, middle.id, &times(b.id, 40)).unwrap();
+        assert_eq!(moved.depart, Day(42));
+        assert_eq!(places(&conn), vec![(a.id, 10), (b.id, 30), (b.id, 40)]);
+        assert_eq!(carrier_of_stop(&conn, campaign, moved.id).unwrap(), train);
+        delete_stop(&conn, campaign, first[0].id).unwrap();
+        assert_eq!(places(&conn), vec![(b.id, 30), (b.id, 40)]);
+
+        let passing = StopTimes {
+            place: a.id,
+            arrive: Day(50),
+            depart: None,
+        };
+        let passing = add_stops(&conn, campaign, train, &[passing]).unwrap()[0];
+        assert_eq!(passing.depart, Day(50));
+    }
+
+    #[test]
+    fn travellers_are_created_renamed_and_deleted_with_their_stops() {
+        let (conn, campaign, _) = setup();
+        let a = create_place(&conn, campaign, None, "A", "").unwrap();
+        let expedition = create_carrier(&conn, campaign, "Expedition").unwrap();
+        assert!(create_carrier(&conn, campaign, "Expedition").is_err());
+        add_stops(
+            &conn,
+            campaign,
+            expedition.id,
+            &[StopTimes::new(a.id, Day(1), Day(5))],
+        )
+        .unwrap();
+        rename_carrier(&conn, campaign, expedition.id, "North expedition").unwrap();
         assert_eq!(
-            carriers[0].stops,
-            vec![stop(a.id, 10), stop(b.id, 20), stop(a.id, 30)]
+            list_carriers(&conn, campaign).unwrap()[0].name,
+            "North expedition"
         );
+        delete_carrier(&conn, campaign, expedition.id).unwrap();
+        assert!(list_carriers(&conn, campaign).unwrap().is_empty());
+        let stops: i64 = conn
+            .query_row("SELECT COUNT(*) FROM news_stops", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stops, 0);
     }
 
     #[test]
@@ -445,12 +593,13 @@ mod tests {
         create_event(&conn, campaign, sub.id, month("2001-01"), "x").unwrap();
         set_link(&conn, campaign, a.id, sub.id, 0).unwrap();
         let train = carrier_named(&conn, campaign, "T").unwrap();
-        let stop = Stop {
-            place: b.id,
-            arrive: Day(0),
-            depart: Day(0),
-        };
-        append_stops(&conn, campaign, train, &[stop]).unwrap();
+        add_stops(
+            &conn,
+            campaign,
+            train,
+            &[StopTimes::new(b.id, Day(0), Day(0))],
+        )
+        .unwrap();
 
         assert!(has_news(&conn, campaign).unwrap());
         clear(&conn, campaign).unwrap();
@@ -458,5 +607,24 @@ mod tests {
         assert_eq!(load_world(&conn, campaign).unwrap(), World::default());
         assert!(list_lines(&conn, campaign).unwrap().is_empty());
         assert_eq!(list_places(&conn, other).unwrap(), vec![keep]);
+    }
+
+    #[test]
+    fn stops_of_an_older_database_keep_their_order() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        db::migrate(&mut conn, &db::MIGRATIONS[..3]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO campaigns (id, name) VALUES (1, 'C');
+             INSERT INTO news_places (id, campaign_id, name) VALUES (1, 1, 'A'), (2, 1, 'B');
+             INSERT INTO news_carriers (id, campaign_id, name) VALUES (1, 1, 'Train');
+             INSERT INTO news_stops (campaign_id, carrier_id, position, place_id, arrive_day, depart_day)
+                 VALUES (1, 1, 2, 2, 20, 22), (1, 1, 1, 1, 10, 12);",
+        )
+        .unwrap();
+        db::migrate(&mut conn, db::MIGRATIONS).unwrap();
+        let stops = &list_carriers(&conn, CampaignId(1)).unwrap()[0].stops;
+        let summary: Vec<(i64, i32)> = stops.iter().map(|s| (s.place.0, s.arrive.0)).collect();
+        assert_eq!(summary, vec![(1, 10), (2, 20)]);
     }
 }

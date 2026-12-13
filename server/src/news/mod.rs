@@ -188,7 +188,7 @@ macro_rules! id_type {
     )+};
 }
 
-id_type!(PlaceId, EventId, CarrierId, LineId);
+id_type!(PlaceId, EventId, CarrierId, StopId, LineId);
 
 /// A city, a sub-area of one, or a group with news of its own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -218,21 +218,57 @@ pub struct Link {
     pub delay_months: u32,
 }
 
-/// A travelling trader, e.g. a train. It takes along what a place knows in
-/// the month it leaves and brings that to every later stop.
+/// A traveller: a travelling trader such as a train or an expedition. It
+/// takes along what a place knows in the month it leaves and brings that to
+/// every later stop. The GM enters its stops by hand (#60): where it will be
+/// when.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Carrier {
     pub id: CarrierId,
     pub name: String,
-    /// In travel order.
+    /// In date order, which is the travel order.
     pub stops: Vec<Stop>,
 }
 
+/// One stay of a traveller at a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Stop {
+    pub id: StopId,
     pub place: PlaceId,
     pub arrive: Day,
     pub depart: Day,
+}
+
+/// Where a traveller will be when: a stop before it is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopTimes {
+    pub place: PlaceId,
+    pub arrive: Day,
+    /// The day it leaves; a stop without one is passing through (leaves the
+    /// day it arrives).
+    #[serde(default)]
+    pub depart: Option<Day>,
+}
+
+impl StopTimes {
+    pub fn new(place: PlaceId, arrive: Day, depart: Day) -> StopTimes {
+        StopTimes {
+            place,
+            arrive,
+            depart: Some(depart),
+        }
+    }
+
+    pub fn depart(&self) -> Day {
+        self.depart.unwrap_or(self.arrive)
+    }
+
+    /// Whether a traveller at both stops would be in two places at once.
+    /// Stops may touch: leaving one place and arriving at the next the same
+    /// day is fine.
+    pub fn overlaps(&self, other: &Stop) -> bool {
+        self.arrive < other.depart && other.arrive < self.depart()
+    }
 }
 
 /// Everything the news tracker knows about one campaign.

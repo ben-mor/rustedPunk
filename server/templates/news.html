@@ -22,15 +22,19 @@
 </tr>
 {% endfor %}
 </table>
-<h2>Carriers</h2>
+<h2>Travellers</h2>
 {% if carriers.is_empty() %}
-<p>None yet. Add trains with <code>rusted-punk-server news train</code> or <code>POST /api/campaigns/{{ campaign.id.0 }}/news/trains</code>.</p>
+<p>None yet.</p>
 {% else %}
 <ul>
 {% for carrier in carriers %}
-  <li>{{ carrier.name }}: {{ carrier.stops }} stops{% if let Some(span) = carrier.span %}, {{ span }}{% endif %}</li>
+  <li><a href="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ carrier.id }}">{{ carrier.name }}</a>: {{ carrier.stops }} stops{% if let Some(span) = carrier.span %}, {{ span }}{% endif %}</li>
 {% endfor %}
 </ul>
 {% endif %}
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/travellers" hx-boost="false">
+  <label>New traveller (a train, an expedition, …) <input name="name" required></label>
+  <button>Add</button>
+</form>
 {% endif %}
 {% endblock %}

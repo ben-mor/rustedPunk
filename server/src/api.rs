@@ -13,6 +13,10 @@
 //!   text}`; `DELETE events/{id}`; `GET events/{id}/spread`; `PUT links`
 //!   `{a, b, delay_months}`; `POST trains` `{carrier, line, from, to,
 //!   arrive}`.
+//! - Travellers (#60), same prefix: `GET travellers`; `POST travellers`
+//!   `{name}`; `GET`, `PATCH` `{name}` and `DELETE travellers/{id}`; `POST
+//!   travellers/{id}/stops` `{place, arrive, depart}` (`depart` optional:
+//!   passing through); `PUT` and `DELETE stops/{id}`.
 //!
 //! Errors are `{"error": "..."}` with 404 (missing or hidden), 403, 400 or 500.
 
@@ -129,6 +133,24 @@ fn news_routes() -> Router<AppState> {
             "/api/campaigns/{campaign}/news/trains",
             post(news_add_train),
         )
+        .route(
+            "/api/campaigns/{campaign}/news/travellers",
+            get(travellers).post(create_traveller),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/travellers/{traveller}",
+            get(traveller)
+                .patch(rename_traveller)
+                .delete(delete_traveller),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/travellers/{traveller}/stops",
+            post(add_stop),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/stops/{stop}",
+            put(update_stop).delete(delete_stop),
+        )
 }
 
 /// Runs `f` as the request's user acting in `campaign`.
@@ -228,4 +250,82 @@ async fn news_add_train(
         news_service::add_train_run(conn, actor, &run)
     })?;
     Ok((StatusCode::CREATED, carrier))
+}
+
+async fn travellers(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+) -> ApiResult<Vec<news::Carrier>> {
+    as_actor(&state, campaign, news_service::travellers)
+}
+
+async fn create_traveller(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(body): Json<news_service::TravellerName>,
+) -> Result<(StatusCode, Json<news::Carrier>), ApiError> {
+    let carrier = as_actor(&state, campaign, |conn, actor| {
+        news_service::create_traveller(conn, actor, &body.name)
+    })?;
+    Ok((StatusCode::CREATED, carrier))
+}
+
+async fn traveller(
+    State(state): State<AppState>,
+    Path((campaign, id)): Path<(CampaignId, news::CarrierId)>,
+) -> ApiResult<news::Carrier> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::traveller(conn, actor, id)
+    })
+}
+
+async fn rename_traveller(
+    State(state): State<AppState>,
+    Path((campaign, id)): Path<(CampaignId, news::CarrierId)>,
+    Json(body): Json<news_service::TravellerName>,
+) -> ApiResult<news::Carrier> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::rename_traveller(conn, actor, id, &body.name)
+    })
+}
+
+async fn delete_traveller(
+    State(state): State<AppState>,
+    Path((campaign, id)): Path<(CampaignId, news::CarrierId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        news_service::delete_traveller(conn, actor, id)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_stop(
+    State(state): State<AppState>,
+    Path((campaign, id)): Path<(CampaignId, news::CarrierId)>,
+    Json(times): Json<news::StopTimes>,
+) -> Result<(StatusCode, Json<news::Stop>), ApiError> {
+    let stop = as_actor(&state, campaign, |conn, actor| {
+        news_service::add_stop(conn, actor, id, &times)
+    })?;
+    Ok((StatusCode::CREATED, stop))
+}
+
+async fn update_stop(
+    State(state): State<AppState>,
+    Path((campaign, id)): Path<(CampaignId, news::StopId)>,
+    Json(times): Json<news::StopTimes>,
+) -> ApiResult<news::Stop> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::update_stop(conn, actor, id, &times)
+    })
+}
+
+async fn delete_stop(
+    State(state): State<AppState>,
+    Path((campaign, id)): Path<(CampaignId, news::StopId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        news_service::delete_stop(conn, actor, id)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
 }

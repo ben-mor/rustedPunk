@@ -224,3 +224,246 @@ async fn the_event_form_adds_and_refuses_other_sites() {
     let (_, body) = get(&s.gm, &format!("/api/campaigns/{c}/news")).await;
     assert_eq!(body.matches("Fair at the market").count(), 1);
 }
+
+async fn send_json(
+    state: &AppState,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (StatusCode, String) {
+    let request = Request::builder().method(method).uri(path);
+    let request = match body {
+        Some(body) => request
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string())),
+        None => request.body(Body::empty()),
+    };
+    send(state, request.unwrap()).await
+}
+
+fn json_of(body: &str) -> Value {
+    serde_json::from_str(body).unwrap_or_else(|_| panic!("not JSON: {body}"))
+}
+
+#[tokio::test]
+async fn agents_enter_where_travellers_will_be_when() {
+    let s = setup();
+    let c = s.campaign.0;
+    let news = format!("/api/campaigns/{c}/news");
+    let (status, body) = send_json(
+        &s.gm,
+        "POST",
+        &format!("{news}/travellers"),
+        Some(json!({"name": "Expedition"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let expedition = json_of(&body)["id"].clone();
+
+    // Town knows the secret from 2001-03; the expedition leaves Town in March
+    // and reaches the farm in May.
+    let stops = format!("{news}/travellers/{expedition}/stops");
+    let (status, body) = send_json(
+        &s.gm,
+        "POST",
+        &stops,
+        Some(json!({"place": s.farm.0, "arrive": "2001-05-02"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let at_farm = json_of(&body);
+    assert_eq!(at_farm["depart"], "2001-05-02");
+    let (status, _) = send_json(
+        &s.gm,
+        "POST",
+        &stops,
+        Some(json!({"place": s.town.0, "arrive": "2001-03-25", "depart": "2001-03-28"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, body) = send_json(
+        &s.gm,
+        "POST",
+        &stops,
+        Some(json!({"place": s.town.0, "arrive": "2001-03-27", "depart": "2001-04-02"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("somewhere else"), "{body}");
+
+    let (_, body) = get(&s.gm, &format!("{news}/travellers/{expedition}")).await;
+    let traveller = json_of(&body);
+    assert_eq!(traveller["stops"][0]["place"], s.town.0);
+    assert_eq!(traveller["stops"][1]["id"], at_farm["id"]);
+
+    // Move the farm stop to June and rename the expedition.
+    let stop = format!("{news}/stops/{}", at_farm["id"]);
+    let (status, body) = send_json(
+        &s.gm,
+        "PUT",
+        &stop,
+        Some(json!({"place": s.farm.0, "arrive": "2001-06-01", "depart": "2001-06-04"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = send_json(
+        &s.gm,
+        "PATCH",
+        &format!("{news}/travellers/{expedition}"),
+        Some(json!({"name": "Nordexpedition"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&s.gm, &format!("{news}/places/{}?month=2001-06", s.farm)).await;
+    let farm = json_of(&body);
+    assert_eq!(farm["carriers_here"][0]["name"], "Nordexpedition");
+    assert_eq!(farm["carriers_here"][0]["brings"][0]["text"], SECRET_EVENT);
+
+    let (status, _) = send_json(&s.gm, "DELETE", &stop, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send_json(&s.gm, "DELETE", &stop, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = send_json(
+        &s.gm,
+        "DELETE",
+        &format!("{news}/travellers/{expedition}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = get(&s.gm, &format!("{news}/travellers")).await;
+    assert_eq!(json_of(&body), json!([]));
+}
+
+#[tokio::test]
+async fn the_traveller_forms_add_edit_and_delete_stops() {
+    let s = setup();
+    let c = s.campaign.0;
+    let form = |path: String, body: &str, origin: &str| {
+        Request::post(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::HOST, "127.0.0.1:8047")
+            .header(header::ORIGIN, origin)
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let here = "http://127.0.0.1:8047";
+    let created = format!("/campaigns/{c}/news/travellers");
+    let (status, _) = send(
+        &s.gm,
+        form(created.clone(), "name=Train+2", "https://evil.example"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let response = router(s.gm.clone())
+        .oneshot(form(created, "name=Train+2", here))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let page = response.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    let add = format!("{page}/stops");
+    let body = format!("place={}&arrive=2001-03-20&depart=2001-03-30", s.town);
+    assert_eq!(
+        send(&s.gm, form(add.clone(), &body, here)).await.0,
+        StatusCode::SEE_OTHER
+    );
+    let body = format!("place={}&arrive=2001-04-10&depart=", s.farm);
+    assert_eq!(
+        send(&s.gm, form(add.clone(), &body, here)).await.0,
+        StatusCode::SEE_OTHER
+    );
+    let (status, body) = send(&s.gm, form(add, "place=&arrive=2001-05-01", here)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("choose a place"));
+
+    let (status, html) = get(&s.gm, &page).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Train 2"));
+    assert!(html.contains("2001-04-10"));
+    assert!(html.contains("· Farm"));
+
+    let (_, body) = get(&s.gm, &format!("/api/campaigns/{c}/news/travellers")).await;
+    let stops = json_of(&body)[0]["stops"].clone();
+    let farm_stop = &stops[1]["id"];
+    let edit = format!("/campaigns/{c}/news/stops/{farm_stop}");
+    let body = format!("place={}&arrive=2001-04-12&depart=2001-04-15", s.farm);
+    assert_eq!(
+        send(&s.gm, form(edit.clone(), &body, here)).await.0,
+        StatusCode::SEE_OTHER
+    );
+    let (_, html) = get(&s.gm, &page).await;
+    assert!(html.contains("2001-04-15") && !html.contains("2001-04-10"));
+
+    let (status, _) = send(&s.gm, form(format!("{edit}/delete"), "", here)).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, body) = get(&s.gm, &format!("/api/campaigns/{c}/news/travellers")).await;
+    assert_eq!(json_of(&body)[0]["stops"].as_array().unwrap().len(), 1);
+
+    let (status, _) = send(&s.gm, form(format!("{page}/delete"), "", here)).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, overview) = get(&s.gm, &format!("/campaigns/{c}/news")).await;
+    assert!(!overview.contains("Train 2"));
+}
+
+#[tokio::test]
+async fn players_get_no_travellers() {
+    let s = setup();
+    let c = s.campaign.0;
+    let news = format!("/api/campaigns/{c}/news");
+    let (_, body) = send_json(
+        &s.gm,
+        "POST",
+        &format!("{news}/travellers"),
+        Some(json!({"name": "Secret convoy"})),
+    )
+    .await;
+    let id = json_of(&body)["id"].clone();
+    let (_, body) = send_json(
+        &s.gm,
+        "POST",
+        &format!("{news}/travellers/{id}/stops"),
+        Some(json!({"place": s.town.0, "arrive": "2001-03-01"})),
+    )
+    .await;
+    let stop = json_of(&body)["id"].clone();
+
+    for path in [
+        format!("{news}/travellers"),
+        format!("{news}/travellers/{id}"),
+        format!("/campaigns/{c}/news/travellers/{id}"),
+    ] {
+        let (status, body) = get(&s.player, &path).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert!(!body.contains("Secret convoy"), "{path}");
+    }
+    let stop_body = json!({"place": s.town.0, "arrive": "2001-09-01"});
+    for (method, path, body) in [
+        (
+            "POST",
+            format!("{news}/travellers"),
+            Some(json!({"name": "X"})),
+        ),
+        (
+            "PATCH",
+            format!("{news}/travellers/{id}"),
+            Some(json!({"name": "X"})),
+        ),
+        ("DELETE", format!("{news}/travellers/{id}"), None),
+        (
+            "POST",
+            format!("{news}/travellers/{id}/stops"),
+            Some(stop_body.clone()),
+        ),
+        ("PUT", format!("{news}/stops/{stop}"), Some(stop_body)),
+        ("DELETE", format!("{news}/stops/{stop}"), None),
+    ] {
+        let (status, _) = send_json(&s.player, method, &path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+    }
+    let (_, body) = get(&s.gm, &format!("{news}/travellers")).await;
+    assert_eq!(json_of(&body)[0]["stops"].as_array().unwrap().len(), 1);
+}

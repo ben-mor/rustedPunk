@@ -8,7 +8,16 @@ const USAGE: &str = "usage: rusted-punk-server            start the server (loca
        rusted-punk-server news import FILE.gnumeric [--replace]
                                        read the GM's news spreadsheet
        rusted-punk-server news train CARRIER LINE FROM TO YYYY-MM-DD
-                                       add a train run (FROM and TO are stations)";
+                                       add a train run (FROM and TO are stations)
+       rusted-punk-server news travellers
+                                       list the travellers with their stops
+       rusted-punk-server news stop add TRAVELLER PLACE ARRIVE [DEPART]
+                                       the traveller is at PLACE from ARRIVE to
+                                       DEPART (YYYY-MM-DD; new travellers are created)
+       rusted-punk-server news stop edit STOP PLACE ARRIVE [DEPART]
+       rusted-punk-server news stop delete STOP
+                                       change or remove a stop (STOP: its number
+                                       from `news travellers`)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -26,6 +35,26 @@ async fn main() -> ExitCode {
             if news == "news" && command == "train" =>
         {
             news_train(carrier, line, from, to, arrive)
+        }
+        [news, command] if news == "news" && command == "travellers" => news_travellers(),
+        [news, stop, verb, rest @ ..] if news == "news" && stop == "stop" => {
+            match (verb.as_str(), rest) {
+                ("add", [traveller, place, arrive]) => {
+                    news_stop_add(traveller, place, arrive, None)
+                }
+                ("add", [traveller, place, arrive, depart]) => {
+                    news_stop_add(traveller, place, arrive, Some(depart))
+                }
+                ("edit", [stop, place, arrive]) => news_stop_edit(stop, place, arrive, None),
+                ("edit", [stop, place, arrive, depart]) => {
+                    news_stop_edit(stop, place, arrive, Some(depart))
+                }
+                ("delete", [stop]) => news_stop_delete(stop),
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            }
         }
         _ => {
             eprintln!("{USAGE}");
@@ -156,6 +185,94 @@ fn news_train(
             stop.depart,
             world.place_name(stop.place)
         );
+    }
+    Ok(())
+}
+
+type CommandResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The local database with the local GM acting in their first campaign.
+fn local_gm_actor(
+) -> Result<(rusqlite::Connection, rusted_punk_server::access::Actor), Box<dyn std::error::Error>> {
+    let config = Config::from_env()?;
+    let conn = db::open(&config.db_path)?;
+    let gm = local::local_gm(&conn)?;
+    let campaign = local::gm_campaign(&conn, gm)?;
+    let actor = service::actor(&conn, gm, campaign)?;
+    Ok((conn, actor))
+}
+
+fn print_traveller(carrier: &news::Carrier, world: &news::World) {
+    println!("{} ({} stops)", carrier.name, carrier.stops.len());
+    for stop in &carrier.stops {
+        println!(
+            "  stop {:>4}: {} to {}  {}",
+            stop.id,
+            stop.arrive,
+            stop.depart,
+            world.place_name(stop.place)
+        );
+    }
+}
+
+fn news_travellers() -> CommandResult {
+    let (conn, actor) = local_gm_actor()?;
+    let world = news::service::world(&conn, &actor)?;
+    if world.carriers.is_empty() {
+        println!("no travellers yet; add one with `news stop add`");
+    }
+    for carrier in &world.carriers {
+        print_traveller(carrier, &world);
+    }
+    Ok(())
+}
+
+fn parse_depart(depart: Option<&String>) -> Result<Option<news::Day>, news::ParseDateError> {
+    depart.map(|d| d.parse()).transpose()
+}
+
+fn news_stop_add(
+    traveller: &str,
+    place: &str,
+    arrive: &str,
+    depart: Option<&String>,
+) -> CommandResult {
+    let (arrive, depart) = (arrive.parse()?, parse_depart(depart)?);
+    let (conn, actor) = local_gm_actor()?;
+    let (carrier, _) =
+        news::service::add_stop_by_name(&conn, &actor, traveller, place, arrive, depart)?;
+    print_traveller(&carrier, &news::service::world(&conn, &actor)?);
+    Ok(())
+}
+
+fn news_stop_edit(stop: &str, place: &str, arrive: &str, depart: Option<&String>) -> CommandResult {
+    let stop = news::StopId(stop.parse()?);
+    let (arrive, depart) = (arrive.parse()?, parse_depart(depart)?);
+    let (conn, actor) = local_gm_actor()?;
+    let place = news::store::find_place(&conn, actor.campaign, place)?
+        .ok_or_else(|| format!("no place {place:?}"))?;
+    let times = news::StopTimes {
+        place: place.id,
+        arrive,
+        depart,
+    };
+    news::service::update_stop(&conn, &actor, stop, &times)?;
+    let traveller = news::service::traveller_of_stop(&conn, &actor, stop)?;
+    let world = news::service::world(&conn, &actor)?;
+    if let Some(carrier) = world.carrier(traveller) {
+        print_traveller(carrier, &world);
+    }
+    Ok(())
+}
+
+fn news_stop_delete(stop: &str) -> CommandResult {
+    let stop = news::StopId(stop.parse()?);
+    let (conn, actor) = local_gm_actor()?;
+    let traveller = news::service::traveller_of_stop(&conn, &actor, stop)?;
+    news::service::delete_stop(&conn, &actor, stop)?;
+    let world = news::service::world(&conn, &actor)?;
+    if let Some(carrier) = world.carrier(traveller) {
+        print_traveller(carrier, &world);
     }
     Ok(())
 }

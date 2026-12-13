@@ -28,6 +28,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0003_news",
         sql: include_str!("../migrations/0003_news.sql"),
     },
+    Migration {
+        name: "0004_news_stop_ids",
+        sql: include_str!("../migrations/0004_news_stop_ids.sql"),
+    },
 ];
 
 #[derive(Debug)]

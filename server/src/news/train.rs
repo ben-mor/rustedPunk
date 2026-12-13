@@ -1,6 +1,6 @@
 //! Train lines: carrier schedules computed from stations, distances and stays.
 
-use super::{Day, LineId, PlaceId, Stop};
+use super::{Day, LineId, PlaceId, StopTimes};
 use serde::Serialize;
 
 /// A railway with its stations in order.
@@ -37,7 +37,7 @@ impl Line {
     /// The stops of a train that arrives at station `from` on `arrive` and
     /// runs to station `to` (either direction), stopping at every station in
     /// between. It stays its `stay_days` at each, also at the last one.
-    pub fn schedule(&self, from: usize, to: usize, arrive: Day) -> Vec<Stop> {
+    pub fn schedule(&self, from: usize, to: usize, arrive: Day) -> Vec<StopTimes> {
         let order: Vec<usize> = if from <= to {
             (from..=to).collect()
         } else {
@@ -50,11 +50,7 @@ impl Line {
                 at = at.plus(self.travel_days(order[n - 1], i));
             }
             let depart = at.plus(self.stations[i].stay_days);
-            stops.push(Stop {
-                place: self.stations[i].place,
-                arrive: at,
-                depart,
-            });
+            stops.push(StopTimes::new(self.stations[i].place, at, depart));
             at = depart;
         }
         stops
@@ -97,7 +93,7 @@ mod tests {
         let out = line.schedule(0, 2, day("2001-01-01"));
         let summary: Vec<_> = out
             .iter()
-            .map(|s| (s.place.0, s.arrive.to_string(), s.depart.to_string()))
+            .map(|s| (s.place.0, s.arrive.to_string(), s.depart().to_string()))
             .collect();
         assert_eq!(
             summary,

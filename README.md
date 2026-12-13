@@ -43,6 +43,7 @@ The GM's news tracker (which place knows which news when) is filled from the new
 cargo run -p rusted-punk-server -- news import /path/to/events.gnumeric
 ```
 
+Travellers (trains, expeditions, …) carry news; enter where each one will be when on its page in the news tracker or with `news stop add TRAVELLER PLACE ARRIVE [DEPART]`.
 Details, trains and the JSON API for agents: [docs/manifests/news.md](docs/manifests/news.md).
 
 # Documentation

@@ -58,7 +58,7 @@ GM secrets.
 | Command | What it does |
 |---|---|
 | `rusted-punk-server` | Start the server in local mode |
-| `rusted-punk-server news import FILE [--replace]`, `news train ...` | News tracker, see [news](news.md) |
+| `rusted-punk-server news import FILE [--replace]`, `news train ...`, `news travellers`, `news stop ...` | News tracker, see [news](news.md) |
 | `rusted-punk-server import FILE` | Read a character TOML (as written by `chargen --save` or `Character::save_to_file`) and add it as a `gm_only` NSC to the first campaign `gm` runs |
 
 ## Public API
@@ -216,7 +216,7 @@ that has reached `main`.**
 | `campaigns` | `id`, `name` |
 | `memberships` | `(user_id, campaign_id)` → `role` `gm` / `player` |
 | `objects` | everything a campaign holds, see below |
-| `news_*` | the news tracker (migration `0003_news`), see [news](news.md) |
+| `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`), see [news](news.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
 character, `nsc`; both store a serialized engine `Character`), `owner_id`,

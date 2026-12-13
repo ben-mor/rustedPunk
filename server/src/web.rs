@@ -11,12 +11,17 @@
 //!   people there know, and which carriers are there with what news.
 //! - `POST /campaigns/{campaign}/news/places/{place}/events` (form `month`,
 //!   `text`): adds an event there, then back to the place.
+//! - Travellers (#60): `GET /campaigns/{campaign}/news/travellers/{id}` shows
+//!   its stops as forms. Form posts: `.../news/travellers` (`name`, create),
+//!   `.../news/travellers/{id}` (`name`, rename), `.../travellers/{id}/delete`,
+//!   `.../travellers/{id}/stops` (`place`, `arrive`, `depart`, add),
+//!   `.../news/stops/{id}` (same fields, edit), `.../news/stops/{id}/delete`.
 
 use crate::app::AppState;
 use crate::model::{
     Campaign, CampaignId, FactPath, ObjectId, ObjectKind, Role, UserId, Visibility,
 };
-use crate::news::{self, service as news_service, Month, PlaceId};
+use crate::news::{self, service as news_service, CarrierId, Day, Month, PlaceId, StopId};
 use crate::service::ServiceResult;
 use crate::service::{self, CampaignEntry, ObjectSummary, ServiceError};
 use crate::view::{escape_token, ObjectView};
@@ -25,7 +30,7 @@ use axum::extract::{Form, Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::{header, HeaderMap};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
 use serde_json::Value;
@@ -43,7 +48,28 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/campaigns/{campaign}/news/places/{place}/events",
-            axum::routing::post(news_add_event),
+            post(news_add_event),
+        )
+        .route(
+            "/campaigns/{campaign}/news/travellers",
+            post(create_traveller),
+        )
+        .route(
+            "/campaigns/{campaign}/news/travellers/{traveller}",
+            get(traveller_page).post(rename_traveller),
+        )
+        .route(
+            "/campaigns/{campaign}/news/travellers/{traveller}/delete",
+            post(delete_traveller),
+        )
+        .route(
+            "/campaigns/{campaign}/news/travellers/{traveller}/stops",
+            post(add_stop),
+        )
+        .route("/campaigns/{campaign}/news/stops/{stop}", post(update_stop))
+        .route(
+            "/campaigns/{campaign}/news/stops/{stop}/delete",
+            post(delete_stop),
         )
 }
 
@@ -338,6 +364,7 @@ struct NewsPlaceRow {
 }
 
 struct NewsCarrierRow {
+    id: CarrierId,
     name: String,
     stops: usize,
     span: Option<String>,
@@ -393,6 +420,7 @@ async fn news_page(
             .carriers
             .iter()
             .map(|c| NewsCarrierRow {
+                id: c.id,
                 name: c.name.clone(),
                 stops: c.stops.len(),
                 span: c
@@ -498,4 +526,182 @@ fn same_origin(headers: &HeaderMap) -> bool {
         }
         (Some(_), None) => false,
     }
+}
+
+#[derive(Template)]
+#[template(path = "news_traveller.html")]
+struct TravellerPage {
+    campaign: Campaign,
+    traveller: news::Carrier,
+    places: Vec<PlaceOption>,
+    /// Where the next stop most likely starts: the day it left the last one.
+    next_arrive: String,
+}
+
+struct PlaceOption {
+    id: PlaceId,
+    /// The name, indented by a dot per level for sub-areas.
+    label: String,
+}
+
+async fn traveller_page(
+    State(state): State<AppState>,
+    Path((campaign, traveller)): Path<(CampaignId, CarrierId)>,
+) -> PageResult {
+    let user = state.user();
+    let page = state.with_db(|conn| {
+        let actor = service::actor(conn, user, campaign)?;
+        let world = news_service::world(conn, &actor)?;
+        let traveller = world
+            .carrier(traveller)
+            .cloned()
+            .ok_or(ServiceError::NotFound)?;
+        let places = world
+            .places
+            .iter()
+            .map(|p| PlaceOption {
+                id: p.id,
+                label: format!("{}{}", "· ".repeat(depth(&world, p)), p.name),
+            })
+            .collect();
+        Ok(TravellerPage {
+            campaign: service::campaign(conn, &actor)?,
+            next_arrive: traveller
+                .stops
+                .last()
+                .map_or(String::new(), |s| s.depart.to_string()),
+            traveller,
+            places,
+        })
+    })?;
+    Ok(render(&page))
+}
+
+#[derive(Debug, Deserialize)]
+struct NameForm {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct StopForm {
+    place: String,
+    arrive: String,
+    #[serde(default)]
+    depart: String,
+}
+
+impl StopForm {
+    fn times(&self) -> ServiceResult<news::StopTimes> {
+        let bad = |e: &dyn std::fmt::Display| ServiceError::BadRequest(e.to_string());
+        let place = self
+            .place
+            .trim()
+            .parse()
+            .map_err(|_| ServiceError::BadRequest("choose a place".to_string()))?;
+        let arrive: Day = self.arrive.trim().parse().map_err(|e| bad(&e))?;
+        let depart = match self.depart.trim() {
+            "" => None,
+            text => Some(text.parse::<Day>().map_err(|e| bad(&e))?),
+        };
+        Ok(news::StopTimes {
+            place: PlaceId(place),
+            arrive,
+            depart,
+        })
+    }
+}
+
+fn traveller_url(campaign: CampaignId, traveller: CarrierId) -> String {
+    format!("/campaigns/{}/news/travellers/{traveller}", campaign.0)
+}
+
+/// Runs a form post as the request's user in `campaign`, refusing posts from
+/// other sites, and redirects to where `f` says.
+fn form_post(
+    state: &AppState,
+    headers: &HeaderMap,
+    campaign: CampaignId,
+    f: impl FnOnce(&rusqlite::Connection, &crate::access::Actor) -> ServiceResult<String>,
+) -> PageResult {
+    if !same_origin(headers) {
+        return Err(ServiceError::Forbidden.into());
+    }
+    let user = state.user();
+    let target = state.with_db(|conn| {
+        let actor = service::actor(conn, user, campaign)?;
+        f(conn, &actor)
+    })?;
+    Ok(Redirect::to(&target).into_response())
+}
+
+async fn create_traveller(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    headers: HeaderMap,
+    Form(form): Form<NameForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let carrier = news_service::create_traveller(conn, actor, &form.name)?;
+        Ok(traveller_url(campaign, carrier.id))
+    })
+}
+
+async fn rename_traveller(
+    State(state): State<AppState>,
+    Path((campaign, traveller)): Path<(CampaignId, CarrierId)>,
+    headers: HeaderMap,
+    Form(form): Form<NameForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        news_service::rename_traveller(conn, actor, traveller, &form.name)?;
+        Ok(traveller_url(campaign, traveller))
+    })
+}
+
+async fn delete_traveller(
+    State(state): State<AppState>,
+    Path((campaign, traveller)): Path<(CampaignId, CarrierId)>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        news_service::delete_traveller(conn, actor, traveller)?;
+        Ok(format!("/campaigns/{}/news", campaign.0))
+    })
+}
+
+async fn add_stop(
+    State(state): State<AppState>,
+    Path((campaign, traveller)): Path<(CampaignId, CarrierId)>,
+    headers: HeaderMap,
+    Form(form): Form<StopForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        news_service::add_stop(conn, actor, traveller, &form.times()?)?;
+        Ok(traveller_url(campaign, traveller))
+    })
+}
+
+async fn update_stop(
+    State(state): State<AppState>,
+    Path((campaign, stop)): Path<(CampaignId, StopId)>,
+    headers: HeaderMap,
+    Form(form): Form<StopForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        news_service::update_stop(conn, actor, stop, &form.times()?)?;
+        let traveller = news_service::traveller_of_stop(conn, actor, stop)?;
+        Ok(traveller_url(campaign, traveller))
+    })
+}
+
+async fn delete_stop(
+    State(state): State<AppState>,
+    Path((campaign, stop)): Path<(CampaignId, StopId)>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let traveller = news_service::traveller_of_stop(conn, actor, stop)?;
+        news_service::delete_stop(conn, actor, stop)?;
+        Ok(traveller_url(campaign, traveller))
+    })
 }

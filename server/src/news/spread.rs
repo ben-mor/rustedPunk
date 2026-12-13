@@ -203,7 +203,7 @@ fn sort_newest_first(known: &mut [Known]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::news::{Carrier, Day, Link, Place, Stop};
+    use crate::news::{Carrier, Day, Link, Place, Stop, StopId};
 
     const A: PlaceId = PlaceId(1);
     const B: PlaceId = PlaceId(2);
@@ -286,16 +286,19 @@ mod tests {
             name: "Train".to_string(),
             stops: vec![
                 Stop {
+                    id: StopId(0),
                     place: A,
                     arrive: day(1, 5),
                     depart: day(1, 20),
                 },
                 Stop {
+                    id: StopId(0),
                     place: B,
                     arrive: day(2, 10),
                     depart: day(2, 15),
                 },
                 Stop {
+                    id: StopId(0),
                     place: C,
                     arrive: day(4, 1),
                     depart: day(4, 3),
@@ -332,11 +335,13 @@ mod tests {
             name: "Train".to_string(),
             stops: vec![
                 Stop {
+                    id: StopId(0),
                     place: A,
                     arrive: day(3, 1),
                     depart: day(3, 5),
                 },
                 Stop {
+                    id: StopId(0),
                     place: C,
                     arrive: day(6, 1),
                     depart: day(6, 5),
@@ -389,16 +394,19 @@ mod tests {
             name: "Train".to_string(),
             stops: vec![
                 Stop {
+                    id: StopId(0),
                     place: A,
                     arrive: day(1, 1),
                     depart: day(1, 10),
                 },
                 Stop {
+                    id: StopId(0),
                     place: B,
                     arrive: day(2, 1),
                     depart: day(2, 3),
                 },
                 Stop {
+                    id: StopId(0),
                     place: C,
                     arrive: day(3, 1),
                     depart: day(3, 3),

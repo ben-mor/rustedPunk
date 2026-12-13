@@ -12,7 +12,7 @@
 {% let entries = news.known %}
 {% include "news_known.html" %}
 {% for carrier in news.carriers_here %}
-<h2>{{ carrier.name }} is here ({{ carrier.arrive }} to {{ carrier.depart }}) and brings</h2>
+<h2><a href="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ carrier.carrier }}">{{ carrier.name }}</a> is here ({{ carrier.arrive }} to {{ carrier.depart }}) and brings</h2>
 {% let entries = carrier.brings %}
 {% include "news_known.html" %}
 {% endfor %}
