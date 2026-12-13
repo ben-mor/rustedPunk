@@ -49,5 +49,5 @@ readable error.
 ## Known gaps
 
 - Inventory has no way to remove an item or iterate over all items (#53).
-- No load/save function; only serde (part of #47).
+- Saved as part of a `Character` (see [character](character.md), Persistence).
 - 7 tests.
