@@ -1,6 +1,6 @@
 # encounters
 
-**Code:** `server/src/encounters/` (in `rusted-punk-server`), `server/migrations/0006_encounters.sql`, `server/templates/encounter*.html`, starter tables `data/encounters.toml` · **Depends on:** `server` (campaigns, `authorize`, objects), the engine (`generate_nsc`, `DieRoller`), `news` (what people know where the encounter happens), `toml` · **Used by:** the GM at the table, by hand and together with AI agents (JSON API).
+**Code:** `server/src/encounters/` (in `rusted-punk-server`), `server/migrations/0007_encounters.sql`, `server/templates/encounter*.html`, starter tables `data/encounters.toml` · **Depends on:** `server` (campaigns, `authorize`, objects), the engine (`generate_nsc`, `DieRoller`), `news` (what people know where the encounter happens), `toml` · **Used by:** the GM at the table, by hand and together with AI agents (JSON API).
 
 ## Purpose
 
@@ -151,7 +151,7 @@ delete or rename his version first.
 
 ## Persistence
 
-Migration `0006_encounters`: `encounter_tables` (campaign, unique name,
+Migration `0007_encounters`: `encounter_tables` (campaign, unique name,
 description), `encounter_entries` (table, text, weight ≥ 1, position).
 Entries carry the campaign id; a composite foreign key keeps them in their
 table's campaign and deletes them with the table.

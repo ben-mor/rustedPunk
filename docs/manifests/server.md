@@ -210,7 +210,9 @@ timeout, files with `journal_mode = WAL`.
 Migrations are plain SQL files in `server/migrations/`, embedded with
 `include_str!` and listed in `db::MIGRATIONS`. A migration's version is its
 position in that list; the database stores the version it reached in
-`PRAGMA user_version`. Each migration runs in its own transaction. A database
+`PRAGMA user_version`. The number in a migration's name is its version (a
+test checks this), so it is the same on every branch. Each migration runs in
+its own transaction. A database
 from a newer server is refused. **Only ever append migrations; never edit one
 that has reached `main`.**
 
@@ -222,7 +224,7 @@ that has reached `main`.**
 | `memberships` | `(user_id, campaign_id)` → `role` `gm` / `player` |
 | `objects` | everything a campaign holds, see below |
 | `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`, `0006_news_newsworthiness`), see [news](news.md) |
-| `encounter_*` | random encounter tables (migration `0006_encounters`), see [encounters](encounters.md) |
+| `encounter_*` | random encounter tables (migration `0007_encounters`), see [encounters](encounters.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
 character, `nsc`; both store a serialized engine `Character`), `owner_id`,
