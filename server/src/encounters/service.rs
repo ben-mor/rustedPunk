@@ -548,7 +548,7 @@ mod tests {
         let place = news_store::create_place(&w.conn, campaign, None, "Saltmarsh", "").unwrap();
         let month = Month::new(2002, 3).unwrap();
         for i in 0..7 {
-            news_store::create_event(&w.conn, campaign, place.id, month, &format!("event {i}"))
+            news_store::create_event(&w.conn, campaign, place.id, month, &format!("event {i}"), 5)
                 .unwrap();
         }
         let request = RollRequest {

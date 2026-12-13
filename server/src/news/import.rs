@@ -8,7 +8,9 @@
 //!   (`August '01`, `Sep 2001`, German or English names). From row 1 on each
 //!   row is a place: column B its name, indented with spaces for sub-areas of
 //!   the place above; column A its attributes; each month column one event
-//!   (empty or `-` means nothing happened).
+//!   (empty or `-` means nothing happened). Events get newsworthiness 5,
+//!   except a cell that only says `Winter` (snowed in, nothing happens): 0,
+//!   nobody elsewhere cares.
 //! - **Second sheet (optional), a train line.** A1 the line's name; one row
 //!   per station from row 1 on: column A the name, column B the distance in km
 //!   from the first station (a number), the stay in days in the column headed
@@ -24,7 +26,7 @@
 use super::gnumeric::Sheet;
 use super::store;
 use super::train::Station;
-use super::{Day, Link, Month, PlaceId};
+use super::{Day, Link, Month, PlaceId, DEFAULT_NEWSWORTHINESS};
 use crate::model::CampaignId;
 use crate::repo::RepoResult;
 use rusqlite::Connection;
@@ -112,6 +114,15 @@ fn read_places(sheet: &Sheet, plan: &mut Plan) {
             events,
         });
         stack.push((indent, index));
+    }
+}
+
+/// Newsworthiness of an imported event: winter interests nobody elsewhere.
+pub fn imported_newsworthiness(text: &str) -> u32 {
+    if text.trim().eq_ignore_ascii_case("winter") {
+        0
+    } else {
+        DEFAULT_NEWSWORTHINESS
     }
 }
 
@@ -291,7 +302,14 @@ pub fn apply(
             report.places += 1;
         }
         for (month, text) in &place.events {
-            store::create_event(&tx, campaign, created.id, *month, text)?;
+            store::create_event(
+                &tx,
+                campaign,
+                created.id,
+                *month,
+                text,
+                imported_newsworthiness(text),
+            )?;
             report.events += 1;
         }
         ids.push(created.id);
@@ -400,6 +418,7 @@ mod tests {
             (4, 1, "60", "  Far hills"),
             (5, 0, "60", "Harbour"),
             (5, 1, "60", "Saltwick"),
+            (5, 3, "60", " winter "),
             (5, 4, "60", "Ship sighted"),
             (6, 1, "60", "Raiders"),
             (7, 2, "60", "lost event"),
@@ -504,7 +523,7 @@ mod tests {
         let report = apply(&conn, campaign, &plan(&sample()), KM_PER_DAY).unwrap();
         assert_eq!(report.places, 3);
         assert_eq!(report.sub_areas, 3);
-        assert_eq!(report.events, 4);
+        assert_eq!(report.events, 5);
         assert_eq!(
             report.matched_stations,
             vec![("Rokford".to_string(), "Rockford".to_string())]
@@ -520,6 +539,15 @@ mod tests {
             .unwrap();
         assert_eq!(line.stations[0].place, place("Rockford"));
         assert_eq!(line.km_per_day, KM_PER_DAY);
+
+        // Winter interests nobody elsewhere; everything else gets the default.
+        let worth: Vec<(&str, u32)> = world
+            .events
+            .iter()
+            .filter(|e| e.place == place("Saltwick"))
+            .map(|e| (e.text.as_str(), e.newsworthiness))
+            .collect();
+        assert_eq!(worth, vec![("winter", 0), ("Ship sighted", 5)]);
 
         // The old farm hears of the mine through two links of delay 0.
         let known = knowledge(&world, place("Old farm"), "2001-07".parse().unwrap());

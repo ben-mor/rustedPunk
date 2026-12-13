@@ -3,7 +3,8 @@
 //! The GM enters events (what happened, where, in which month). News spread
 //! over [`Link`]s between places (with a delay in months) and with
 //! [`Carrier`]s, travelling traders such as trains, which pick up what a place
-//! knows when they leave and bring it to every later stop. [`spread`]
+//! knows when they leave and bring it to every later stop. How far they get
+//! depends on the event's newsworthiness, which drops by one per hop. [`spread`]
 //! computes when each place learns of an event; [`spread::knowledge`]
 //! answers "what do people at place X know in month M".
 //!
@@ -201,12 +202,19 @@ pub struct Place {
     pub attributes: String,
 }
 
+/// How many hops news of a new or imported event travel: most news travel
+/// about five stations along a train line; beyond that nobody cares.
+pub const DEFAULT_NEWSWORTHINESS: u32 = 5;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Event {
     pub id: EventId,
     pub place: PlaceId,
     pub month: Month,
     pub text: String,
+    /// How far the news travel, set by the GM: one less per hop, and at 0
+    /// they stop (see [`spread`]).
+    pub newsworthiness: u32,
 }
 
 /// A connection between two places, entered by the GM: only connected

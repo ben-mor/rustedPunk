@@ -5,7 +5,7 @@ use super::spread::{self, Known, Reached, Via};
 use super::train::Line;
 use super::{
     store, Carrier, CarrierId, Day, Event, EventId, Link, Month, Place, PlaceId, Stop, StopId,
-    StopTimes, World,
+    StopTimes, World, DEFAULT_NEWSWORTHINESS,
 };
 use crate::access::{authorize, Action, Actor, Resource};
 use crate::service::{ServiceError, ServiceResult};
@@ -123,11 +123,19 @@ fn entry(world: &World, known: Known) -> KnownEntry {
     }
 }
 
+/// `{place, month, text, newsworthiness}`; `newsworthiness` may be left
+/// out (5).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct NewEvent {
     pub place: PlaceId,
     pub month: Month,
     pub text: String,
+    #[serde(default = "default_newsworthiness")]
+    pub newsworthiness: u32,
+}
+
+fn default_newsworthiness() -> u32 {
+    DEFAULT_NEWSWORTHINESS
 }
 
 /// Adds an event. Empty text is refused with `BadRequest`.
@@ -144,7 +152,34 @@ pub fn add_event(conn: &Connection, actor: &Actor, new: &NewEvent) -> ServiceRes
         new.place,
         new.month,
         text,
+        new.newsworthiness,
     )?)
+}
+
+/// A change to an event: what is left out stays.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct EventChange {
+    #[serde(default)]
+    pub newsworthiness: Option<u32>,
+}
+
+pub fn update_event(
+    conn: &Connection,
+    actor: &Actor,
+    id: EventId,
+    change: &EventChange,
+) -> ServiceResult<Event> {
+    let world = world(conn, actor)?;
+    let mut event = world
+        .events
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or(ServiceError::NotFound)?;
+    if let Some(newsworthiness) = change.newsworthiness {
+        store::set_newsworthiness(conn, actor.campaign, id, newsworthiness)?;
+        event.newsworthiness = newsworthiness;
+    }
+    Ok(event)
 }
 
 pub fn delete_event(conn: &Connection, actor: &Actor, id: EventId) -> ServiceResult<()> {
@@ -172,7 +207,7 @@ pub fn event_spread(
         .iter()
         .find(|e| e.id == id)
         .ok_or(ServiceError::NotFound)?;
-    let mut list: Vec<SpreadEntry> = spread::spread(&world, event.place, event.month)
+    let mut list: Vec<SpreadEntry> = spread::spread(&world, event)
         .into_iter()
         .map(|(place, reached)| SpreadEntry {
             place,
@@ -685,6 +720,7 @@ mod tests {
             place: s.a,
             month: month("2001-01"),
             text: "x".to_string(),
+            newsworthiness: DEFAULT_NEWSWORTHINESS,
         };
         assert!(matches!(
             add_event(&s.conn, &s.player, &new),
@@ -699,6 +735,7 @@ mod tests {
             place: s.a,
             month: month("2001-01"),
             text: "  Big news  ".to_string(),
+            newsworthiness: DEFAULT_NEWSWORTHINESS,
         };
         let event = add_event(&s.conn, &s.gm, &new).unwrap();
         assert_eq!(event.text, "Big news");
@@ -740,12 +777,65 @@ mod tests {
     }
 
     #[test]
+    fn the_gm_changes_how_far_news_travel() {
+        let s = setup();
+        let new = NewEvent {
+            place: s.a,
+            month: month("2001-01"),
+            text: "Big news".to_string(),
+            newsworthiness: 1,
+        };
+        let event = add_event(&s.conn, &s.gm, &new).unwrap();
+        let run = TrainRun {
+            carrier: "Train 1".to_string(),
+            line: "line".to_string(),
+            from: "a".to_string(),
+            to: "C".to_string(),
+            arrive: "2001-01-20".parse().unwrap(),
+        };
+        add_train_run(&s.conn, &s.gm, &run).unwrap();
+        let reached = |conn| -> Vec<(String, u32)> {
+            event_spread(conn, &s.gm, event.id)
+                .unwrap()
+                .into_iter()
+                .map(|e| (e.name, e.reached.left))
+                .collect()
+        };
+        // One leg of the train: B hears it, C does not.
+        assert_eq!(
+            reached(&s.conn),
+            vec![("A".to_string(), 1), ("B".to_string(), 0)]
+        );
+
+        let more = EventChange {
+            newsworthiness: Some(3),
+        };
+        assert!(matches!(
+            update_event(&s.conn, &s.player, event.id, &more),
+            Err(ServiceError::Forbidden)
+        ));
+        assert!(matches!(
+            update_event(&s.conn, &s.gm, EventId(999), &more),
+            Err(ServiceError::NotFound)
+        ));
+        let changed = update_event(&s.conn, &s.gm, event.id, &more).unwrap();
+        assert_eq!(changed.newsworthiness, 3);
+        assert_eq!(reached(&s.conn).last().unwrap(), &("C".to_string(), 1));
+        let at_c = place_news(&s.conn, &s.gm, s.c, month("2001-03")).unwrap();
+        assert_eq!(
+            (at_c.known[0].known.left, at_c.known[0].known.newsworthiness),
+            (1, 3)
+        );
+    }
+
+    #[test]
     fn bad_requests_are_refused() {
         let s = setup();
         let empty = NewEvent {
             place: s.a,
             month: month("2001-01"),
             text: " ".to_string(),
+            newsworthiness: DEFAULT_NEWSWORTHINESS,
         };
         assert!(matches!(
             add_event(&s.conn, &s.gm, &empty),
@@ -755,6 +845,7 @@ mod tests {
             place: PlaceId(999),
             month: month("2001-01"),
             text: "x".to_string(),
+            newsworthiness: DEFAULT_NEWSWORTHINESS,
         };
         assert!(matches!(
             add_event(&s.conn, &s.gm, &nowhere),
@@ -798,6 +889,7 @@ mod tests {
                 place: s.b,
                 month: month("2001-03"),
                 text: "Landslide".to_string(),
+                newsworthiness: DEFAULT_NEWSWORTHINESS,
             },
         )
         .unwrap();
@@ -1053,6 +1145,7 @@ mod tests {
                 place: s.b,
                 month: month("2001-01"),
                 text: "x".to_string(),
+                newsworthiness: DEFAULT_NEWSWORTHINESS,
             },
         )
         .unwrap();
@@ -1099,6 +1192,7 @@ mod tests {
                 place: s.a,
                 month: month("2001-01"),
                 text: "x".to_string(),
+                newsworthiness: DEFAULT_NEWSWORTHINESS,
             },
         )
         .unwrap();

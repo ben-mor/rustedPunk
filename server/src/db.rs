@@ -40,6 +40,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0006_encounters",
         sql: include_str!("../migrations/0006_encounters.sql"),
     },
+    // Its version here is 7, not 6 as on the news branch: databases that
+    // already ran 0006_encounters must keep their numbering.
+    Migration {
+        name: "0006_news_newsworthiness",
+        sql: include_str!("../migrations/0006_news_newsworthiness.sql"),
+    },
 ];
 
 #[derive(Debug)]

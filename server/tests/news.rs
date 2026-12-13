@@ -38,7 +38,7 @@ fn setup() -> Setup {
         .id;
     store::set_link(&conn, campaign, &Link::new(town, farm, 1)).unwrap();
     let month: Month = "2001-03".parse().unwrap();
-    store::create_event(&conn, campaign, town, month, SECRET_EVENT).unwrap();
+    store::create_event(&conn, campaign, town, month, SECRET_EVENT, 5).unwrap();
     let station = |place, km| Station {
         place,
         km,
@@ -721,4 +721,74 @@ async fn players_cannot_touch_places_or_connections() {
     assert_eq!(world["places"].as_array().unwrap().len(), 3);
     assert_eq!(world["places"][0]["name"], "Town");
     assert_eq!(world["links"][0]["delay_months"], 1);
+}
+
+#[tokio::test]
+async fn the_gm_sets_how_far_news_travel() {
+    let s = setup();
+    let c = s.campaign.0;
+    let news = format!("/api/campaigns/{c}/news");
+    let (status, body) = post_json(
+        &s.gm,
+        &format!("{news}/events"),
+        json!({"place": s.town.0, "month": "2001-04", "text": "Snowed in", "newsworthiness": 0}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let event = json_of(&body);
+    assert_eq!(event["newsworthiness"], 0);
+    let id = event["id"].as_i64().unwrap();
+    // Town and farm are city and quarter: no hop, so the farm hears it.
+    let (_, body) = get(&s.gm, &format!("{news}/events/{id}/spread")).await;
+    let spread = json_of(&body);
+    assert_eq!(spread.as_array().unwrap().len(), 2);
+    assert_eq!(spread[1]["left"], 0);
+
+    let (status, body) = send_json(
+        &s.gm,
+        "PATCH",
+        &format!("{news}/events/{id}"),
+        Some(json!({"newsworthiness": 4})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_of(&body)["newsworthiness"], 4);
+    let (status, _) = send_json(
+        &s.player,
+        "PATCH",
+        &format!("{news}/events/{id}"),
+        Some(json!({"newsworthiness": 9})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The form on the place page, and the newsworthiness in the views.
+    let form = |path: String, body: &str| {
+        Request::post(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::HOST, "127.0.0.1:8047")
+            .header(header::ORIGIN, "http://127.0.0.1:8047")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let path = format!("/campaigns/{c}/news/events/{id}");
+    let (status, _) = send(&s.player, form(path.clone(), "newsworthiness=1")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(&s.gm, form(path.clone(), "newsworthiness=-1")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = send(&s.gm, form(path, "newsworthiness=2&month=2001-06")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, page) = get(
+        &s.gm,
+        &format!("/campaigns/{c}/news/places/{}?month=2001-06", s.farm),
+    )
+    .await;
+    assert!(page.contains("Snowed in"));
+    assert!(page.contains("2 of 2"), "{page}");
+    let (_, page) = get(
+        &s.gm,
+        &format!("/campaigns/{c}/news/places/{}?month=2001-06", s.town),
+    )
+    .await;
+    assert!(page.contains(&format!("action=\"/campaigns/{c}/news/events/{id}\"")));
 }

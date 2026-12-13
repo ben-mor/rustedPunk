@@ -59,7 +59,7 @@ GM secrets.
 | Command | What it does |
 |---|---|
 | `rusted-punk-server` | Start the server in local mode |
-| `rusted-punk-server news import FILE [--replace]`, `news places`, `news place ...`, `news connect ...`, `news disconnect ...`, `news train ...`, `news travellers`, `news stop ...` | News tracker, see [news](news.md) |
+| `rusted-punk-server news import FILE [--replace]`, `news places`, `news place ...`, `news connect ...`, `news disconnect ...`, `news train ...`, `news travellers`, `news stop ...`, `news events`, `news event ...` | News tracker, see [news](news.md) |
 | `rusted-punk-server encounters seed [FILE]`, `encounters tables`, `encounters show ...`, `encounters roll ...`, `encounters entry ...` | Random encounters, see [encounters](encounters.md) |
 | `rusted-punk-server import FILE` | Read a character TOML (as written by `chargen --save` or `Character::save_to_file`) and add it as a `gm_only` NSC to the first campaign `gm` runs |
 
@@ -221,7 +221,7 @@ that has reached `main`.**
 | `campaigns` | `id`, `name` |
 | `memberships` | `(user_id, campaign_id)` → `role` `gm` / `player` |
 | `objects` | everything a campaign holds, see below |
-| `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`), see [news](news.md) |
+| `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`, `0006_news_newsworthiness`), see [news](news.md) |
 | `encounter_*` | random encounter tables (migration `0006_encounters`), see [encounters](encounters.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
