@@ -241,6 +241,49 @@ impl Inventory {
     pub fn push(&mut self, item: Box<dyn InventoryItem>) {
         self.items.push(item);
     }
+
+    /// Takes the item with this uuid out of the inventory and hands it back,
+    /// so it can be put into another inventory (trading, loot).
+    /// The order of the other items is kept. `None` if there is no such item.
+    ///
+    /// On a character use [`crate::Character::remove_item`], which also takes
+    /// worn armor off.
+    pub fn remove(&mut self, uuid: Uuid) -> Option<Box<dyn InventoryItem>> {
+        let index = self
+            .items
+            .iter()
+            .position(|item| item.get_item().uuid == uuid)?;
+        Some(self.items.remove(index))
+    }
+
+    /// All items in the order they were added.
+    pub fn iter(&self) -> impl Iterator<Item = &dyn InventoryItem> {
+        self.items.iter().map(|item| item.as_ref())
+    }
+
+    /// All items in the order they were added, changeable in place.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut dyn InventoryItem> {
+        self.items
+            .iter_mut()
+            .map(|item| &mut **item as &mut dyn InventoryItem)
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
+impl<'a> IntoIterator for &'a Inventory {
+    type Item = &'a dyn InventoryItem;
+    type IntoIter = Box<dyn Iterator<Item = &'a dyn InventoryItem> + 'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Box::new(self.iter())
+    }
 }
 
 impl Item {
@@ -400,6 +443,94 @@ mod tests {
         inv.push(stack("Konserven", 30, 400));
         inv.push(stack("Munition 9mm", 1_000, 12));
         assert_eq!(inv.calculate_total_weight(), 30 * 400 + 1_000 * 12);
+    }
+
+    fn names(inv: &Inventory) -> Vec<String> {
+        inv.iter()
+            .map(|item| item.get_item().name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn test_iter_yields_all_items_in_order() {
+        use crate::armor::tests::flak_vest;
+        let mut inv = Inventory::new();
+        inv.push(stack("Rope", 1, 800));
+        inv.push(Box::new(flak_vest()));
+        inv.push(stack("Candles", 6, 50));
+
+        assert_eq!(names(&inv), ["Rope", "Flak Vest", "Candles"]);
+        assert_eq!(inv.len(), 3);
+        let armor_count = inv.iter().filter(|item| item.is_armor()).count();
+        assert_eq!(armor_count, 1);
+
+        let mut in_loop = Vec::new();
+        for item in &inv {
+            in_loop.push(item.get_item().name.clone());
+        }
+        assert_eq!(in_loop, names(&inv));
+    }
+
+    #[test]
+    fn test_iter_on_empty_inventory() {
+        let inv = Inventory::new();
+        assert!(inv.is_empty());
+        assert_eq!(inv.len(), 0);
+        assert_eq!(inv.iter().count(), 0);
+    }
+
+    #[test]
+    fn test_iter_mut_changes_items_in_place() {
+        let mut inv = Inventory::new();
+        inv.push(stack("Rope", 1, 800));
+        inv.push(stack("Candles", 6, 50));
+        for item in inv.iter_mut() {
+            item.get_item_mut().amount *= 2;
+        }
+        assert_eq!(inv.calculate_total_weight(), 2 * 800 + 12 * 50);
+    }
+
+    #[test]
+    fn test_remove_hands_the_item_back_and_keeps_order() {
+        let mut inv = Inventory::new();
+        inv.push(stack("Rope", 1, 800));
+        let candles = stack("Candles", 6, 50);
+        let candles_uuid = candles.uuid;
+        inv.push(candles);
+        inv.push(stack("Tin can", 3, 400));
+
+        let removed = inv.remove(candles_uuid).expect("candles are there");
+        assert_eq!(removed.get_item().name, "Candles");
+        assert_eq!(removed.get_item().amount, 6);
+        assert!(inv.get_item(candles_uuid).is_none());
+        assert_eq!(names(&inv), ["Rope", "Tin can"]);
+        assert_eq!(inv.calculate_total_weight(), 800 + 3 * 400);
+
+        // the removed item can go straight into another inventory
+        let mut other = Inventory::new();
+        other.push(removed);
+        assert!(other.get_item(candles_uuid).is_some());
+    }
+
+    #[test]
+    fn test_remove_keeps_the_concrete_type() {
+        use crate::armor::tests::flak_vest;
+        let mut inv = create_simple_inventory();
+        let vest = flak_vest();
+        let vest_uuid = vest.item.uuid;
+        inv.push(Box::new(vest));
+
+        let removed = inv.remove(vest_uuid).unwrap();
+        assert!(removed.as_any().downcast_ref::<Armor>().is_some());
+        assert!(inv.get_all_armor().is_empty());
+    }
+
+    #[test]
+    fn test_remove_unknown_uuid_changes_nothing() {
+        let mut inv = create_simple_inventory_with_armor();
+        let before = names(&inv);
+        assert!(inv.remove(Uuid::new_v4()).is_none());
+        assert_eq!(names(&inv), before);
     }
 
     #[test]

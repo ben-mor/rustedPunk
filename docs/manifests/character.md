@@ -53,6 +53,7 @@ component; most rules land here.
 | `crippling_check(medical_care, roller)` | Once per critical-or-worse injury, after the fight. |
 | `rest_day(healer_present)`, `complication_check(healer_present, luck, roller)` | Healing. |
 | `wear_armor(uuid, underneath)` | Layer armor. Panics on unknown uuid or armor not worn. |
+| `remove_item(uuid) -> Option<Box<dyn InventoryItem>>` | Takes an item out of the inventory and hands it back; worn armor is taken off first. `None` for an unknown uuid. |
 | `spend_luck`, `start_session`, `sacrifice_luck` | Luck pool. |
 
 ## Rules encoded
@@ -143,5 +144,5 @@ function exists yet (part of #47).
 - Situational advantage tags (`hören`, …) are not applied automatically; callers
   use `modifier_for_tag` (#40).
 - No function raises a skill or attribute in play (#41); edit `permanent` by hand.
-- 61 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
+- 63 tests, the largest suite. File is ~2 200 lines; splitting out damage resolution
   would be the first refactor if it grows.
