@@ -20,7 +20,7 @@ GM only, both front doors answer 403).
 
 ```bash
 cargo run -p rusted-punk-server -- news import /path/to/events.gnumeric
-cargo run -p rusted-punk-server -- news stop add "Nordexpedition" PLACE 2002-03-25 2002-04-02
+cargo run -p rusted-punk-server -- news stop add "Caravan North" PLACE 2002-03-25 2002-04-02
 cargo run -p rusted-punk-server -- news travellers  # stops with their numbers
 cargo run -p rusted-punk-server                    # then open http://127.0.0.1:8047/
 ```

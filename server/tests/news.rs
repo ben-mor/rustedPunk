@@ -310,13 +310,13 @@ async fn agents_enter_where_travellers_will_be_when() {
         &s.gm,
         "PATCH",
         &format!("{news}/travellers/{expedition}"),
-        Some(json!({"name": "Nordexpedition"})),
+        Some(json!({"name": "Caravan North"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     let (_, body) = get(&s.gm, &format!("{news}/places/{}?month=2001-06", s.farm)).await;
     let farm = json_of(&body);
-    assert_eq!(farm["carriers_here"][0]["name"], "Nordexpedition");
+    assert_eq!(farm["carriers_here"][0]["name"], "Caravan North");
     assert_eq!(farm["carriers_here"][0]["brings"][0]["text"], SECRET_EVENT);
 
     let (status, _) = send_json(&s.gm, "DELETE", &stop, None).await;

@@ -686,11 +686,8 @@ mod tests {
             Err(ServiceError::NotFound)
         ));
 
-        rename_traveller(&s.conn, &s.gm, caravan.id, "Nordexpedition").unwrap();
-        assert_eq!(
-            travellers(&s.conn, &s.gm).unwrap()[0].name,
-            "Nordexpedition"
-        );
+        rename_traveller(&s.conn, &s.gm, caravan.id, "Caravan North").unwrap();
+        assert_eq!(travellers(&s.conn, &s.gm).unwrap()[0].name, "Caravan North");
         delete_traveller(&s.conn, &s.gm, caravan.id).unwrap();
         assert!(travellers(&s.conn, &s.gm).unwrap().is_empty());
     }
