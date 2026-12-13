@@ -3,7 +3,8 @@
 # Transcribed from the RB5 excerpts that quote the tables verbatim (PARENTS'
 # FATE, CHILDHOOD) plus the RAW tables; reviewed against CP2020 Core p.35ff
 # by Ben (PR #32). This file is data: editing it changes the tool without
-# touching code. Sibling relationship is rolled once, not per sibling (#44).
+# touching code. `repeat = N` rolls the `goto` table N times (one sibling
+# relationship per sibling, #44).
 
 background = ["family_ranking", "parents", "childhood", "siblings", "personality"]
 yearly = "life_event"
@@ -65,9 +66,9 @@ entries = [
 title = "Geschwister"
 entries = [
     { min = 1, max = 2, text = "Ein Geschwister", goto = "sibling_feeling" },
-    { min = 3, max = 4, text = "Zwei Geschwister", goto = "sibling_feeling" },
-    { min = 5, max = 6, text = "Drei Geschwister", goto = "sibling_feeling" },
-    { min = 7, max = 7, text = "Vier Geschwister", goto = "sibling_feeling" },
+    { min = 3, max = 4, text = "Zwei Geschwister", goto = "sibling_feeling", repeat = 2 },
+    { min = 5, max = 6, text = "Drei Geschwister", goto = "sibling_feeling", repeat = 3 },
+    { min = 7, max = 7, text = "Vier Geschwister", goto = "sibling_feeling", repeat = 4 },
     { min = 8, max = 10, text = "Einzelkind" },
 ]
 

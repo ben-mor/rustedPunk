@@ -1,0 +1,8 @@
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/roll">
+  <p><label>Search <select name="place_type">
+    <option value="">anywhere (all items by their weights)</option>
+    {% for row in place_types %}<option value="{{ row.place_type.id }}"{% if row.place_type.id.0.to_string() == form.place_type %} selected{% endif %}>{{ row.place_type.name }}</option>{% endfor %}
+  </select></label>
+  <label>items <input type="number" name="count" min="1" max="100" value="{{ form.count }}" style="width: 4em" required></label>
+  <button>Roll</button></p>
+</form>

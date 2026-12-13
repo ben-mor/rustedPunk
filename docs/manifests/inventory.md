@@ -56,5 +56,5 @@ readable error.
   cleanup; the field is public, so nothing prevents it.
 - Deserializing an `Inventory` calls `unwrap()` on the inner result, so a broken
   saved inventory panics instead of returning an error.
-- No load/save function; only serde (part of #47).
+- Saved as part of a `Character` (see [character](character.md), Persistence).
 - 13 tests.

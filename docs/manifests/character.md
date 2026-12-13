@@ -1,6 +1,6 @@
 # character
 
-**Code:** `src/character.rs` · **Depends on:** dice, health, advantages, melee, inventory, armor, weapons · **Used by:** chargen, cli.
+**Code:** `src/character.rs` · **Depends on:** dice, health, advantages, melee, inventory, armor, weapons · **Used by:** chargen, cli, persistence.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ component; most rules land here.
 
 | Type | Notes |
 |---|---|
-| `Character` | name, role, age, `current_damage`, `current_bruise`, `pending_roll_malus`, `healing_progress` (quarter-days), `current_luck`, `damage_notes`, `worn_armor: Vec<Uuid>` (index 0 = innermost), `skills`, `advantages`, `attributes`, `inventory`. |
+| `Character` | name, role, age, `appearance` (free text; other players see only name and this, #47; defaults to empty in older saves), `current_damage`, `current_bruise`, `pending_roll_malus`, `healing_progress` (quarter-days), `current_luck`, `damage_notes`, `worn_armor: Vec<Uuid>` (index 0 = innermost), `skills`, `advantages`, `attributes`, `inventory`. |
 | `Attribute` | `Attractiveness, Move, Coolness, Empathy, Luck, Intelligence, Body, Reflexes, Tech`. `FromStr` is case-insensitive. |
 | `Attributes` | Newtype over `BTreeMap<Attribute, AttributeValue>`, derefs to the map. |
 | `AttributeValue { original, permanent }` | Stored levels *(Q36)*. `original` = born or built that way, set at creation, never changes. `permanent` = sheet value: original plus lifepath, critical wounds, cyberware, permanent trauma, training. `new(original, permanent)`. |
@@ -135,8 +135,19 @@ no capacity: any load gives the maximum malus (−8), no load gives 0.
 
 ## Persistence
 
-`Character` derives serde. Attributes are keyed by `Display` name. No file load/save
-function exists yet (part of #47).
+`Character` derives serde. Attributes are keyed by `Display` name.
+
+Load and save as TOML live in `src/persistence.rs` (the only file in the library
+that does IO):
+
+| Method | What it does |
+|---|---|
+| `to_toml()` / `Character::from_toml(&str)` | String round trip. |
+| `save_to_file(path)` / `Character::load_from_file(path)` | File round trip; `save_to_file` replaces an existing file. |
+
+All four return `Result<_, PersistenceError>` with the variants `Io`, `Parse`
+and `Serialize`. The file format is plain serde TOML of `Character` (inventory
+format: see [inventory](inventory.md)); it carries no version number yet.
 
 ## Known gaps
 

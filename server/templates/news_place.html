@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}{{ news.place.name }} · News{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/news?month={{ news.month }}">News</a>{% endblock %}
+{% block content %}
+<h1>{{ news.place.name }} in {{ news.month }}</h1>
+<p>
+  <a href="?month={{ previous }}">← {{ previous }}</a> ·
+  <a href="?month={{ next }}">{{ next }} →</a>
+</p>
+{% if let Some(parent) = parent %}<p>Sub-area of <a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ parent.id }}?month={{ news.month }}">{{ parent.label }}</a></p>{% endif %}
+{% if !news.place.attributes.is_empty() %}<p class="notes">{{ news.place.attributes }}</p>{% endif %}
+<h2>What people here know</h2>
+{% let entries = news.known %}
+{% include "news_known.html" %}
+{% for carrier in news.carriers_here %}
+<h2><a href="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ carrier.carrier }}">{{ carrier.name }}</a> is here ({{ carrier.arrive }} to {{ carrier.depart }}) and brings</h2>
+{% let entries = carrier.brings %}
+{% include "news_known.html" %}
+{% endfor %}
+<h2>Add an event here</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/events">
+  <label>Month <input name="month" value="{{ news.month }}" placeholder="YYYY-MM" size="8"></label>
+  <label>What happened <input name="text" size="60"></label>
+  <label>Newsworthiness <input type="number" min="0" name="newsworthiness" value="5" size="3"></label>
+  <button>Add</button>
+</form>
+{#- Forms post without htmx: a boosted form would swallow a refused change (400) silently. #}
+<div hx-boost="false">
+<h2>Events here</h2>
+<p>Newsworthiness: how many hops the news travel. Each connection to another
+place and each leg of a traveller costs one; at 0 they stay here. The way
+between a place and its sub-areas is free.</p>
+{% if events.is_empty() %}
+<p>None yet.</p>
+{% else %}
+<table>
+<tr><th>Month</th><th>What</th><th>Newsworthiness</th><th></th></tr>
+{% for e in events %}
+<tr>
+  <td>{{ e.month }}</td>
+  <td>{{ e.text }}</td>
+  <td><input type="number" min="0" name="newsworthiness" value="{{ e.newsworthiness }}" form="event-{{ e.id }}" size="3"></td>
+  <td><form id="event-{{ e.id }}" method="post" action="/campaigns/{{ campaign.id.0 }}/news/events/{{ e.id }}" style="display: inline"><input type="hidden" name="month" value="{{ news.month }}"><button>Save</button></form></td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Connections</h2>
+<p>News pass only along connections: known here, they are known at the other
+end the given number of months later. Distance and travel days are for
+planning routes.</p>
+{% if connections.is_empty() %}
+<p>Not connected to any place.</p>
+{% else %}
+<table>
+<tr><th>To</th><th>News delay (months)</th><th>km</th><th>Travel days</th><th></th></tr>
+{% for c in connections %}
+<tr>
+  <td><a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ c.other }}?month={{ news.month }}">{{ c.name }}</a></td>
+  <td><input type="number" min="0" name="delay_months" value="{{ c.delay_months }}" form="link-{{ c.other }}" size="4"></td>
+  <td><input type="number" min="0" name="km" value="{{ c.km }}" form="link-{{ c.other }}" size="6"></td>
+  <td><input type="number" min="0" name="travel_days" value="{{ c.travel_days }}" form="link-{{ c.other }}" size="4"></td>
+  <td>
+    <form id="link-{{ c.other }}" method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/connections" style="display: inline"><input type="hidden" name="other" value="{{ c.other }}"><button>Save</button></form>
+    <form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/connections/{{ c.other }}/delete" style="display: inline"><button>Remove</button></form>
+  </td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if !connect_options.is_empty() %}
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/connections">
+  <label>Connect to <select name="other" required>
+    <option value="">…</option>
+    {% for p in connect_options %}<option value="{{ p.id }}">{{ p.label }}</option>{% endfor %}
+  </select></label>
+  <label>News delay (months) <input type="number" min="0" name="delay_months" value="0" size="4"></label>
+  <label>km <input type="number" min="0" name="km" size="6"></label>
+  <label>Travel days <input type="number" min="0" name="travel_days" size="4"></label>
+  <button>Connect</button>
+</form>
+{% endif %}
+<h2>Sub-areas</h2>
+{% if sub_areas.is_empty() %}
+<p>None.</p>
+{% else %}
+<ul>
+{% for p in sub_areas %}
+  <li><a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ p.id }}?month={{ news.month }}">{{ p.label }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places">
+  <input type="hidden" name="parent" value="{{ news.place.id }}">
+  <label>New sub-area <input name="name" required></label>
+  <label>Attributes <input name="attributes" size="40"></label>
+  <button>Add</button>
+</form>
+<h2>Edit this place</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}">
+  <label>Name <input name="name" value="{{ news.place.name }}" required></label>
+  <label>Sub-area of <select name="parent">
+    <option value="">– (a place of its own)</option>
+    {% for p in parent_options %}<option value="{{ p.id }}"{% if news.place.parent == Some(p.id.clone()) %} selected{% endif %}>{{ p.label }}</option>{% endfor %}
+  </select></label>
+  <label>Attributes <input name="attributes" value="{{ news.place.attributes }}" size="40"></label>
+  <button>Save</button>
+</form>
+{% if has_sub_areas %}
+<p>To delete this place, delete or move its sub-areas first.</p>
+{% else %}
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/delete"
+      onsubmit="return confirm(this.dataset.warning)" data-warning="{{ delete_warning }}">
+  <button>Delete place</button>
+</form>
+{% endif %}
+</div>
+{% endblock %}

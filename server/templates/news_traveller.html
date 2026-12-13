@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ traveller.name }} · News{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/news">News</a>{% endblock %}
+{% block content %}
+{#- Forms post without htmx: a boosted form would swallow a refused stop (400) silently. #}
+<div hx-boost="false">
+<h1>{{ traveller.name }}</h1>
+<p>Where {{ traveller.name }} will be when. At every stop it takes along what
+people there know when it leaves, and brings that to every later stop. Stops
+are kept in date order; a traveller cannot be in two places at once.</p>
+{% if traveller.stops.is_empty() %}
+<p>No stops yet.</p>
+{% else %}
+<table>
+<tr><th>Place</th><th>Arrives</th><th>Leaves</th><th></th></tr>
+{% for stop in traveller.stops %}
+<tr>
+  <td><select name="place" form="stop-{{ stop.id }}">
+    {% for p in places %}<option value="{{ p.id }}"{% if p.id == stop.place %} selected{% endif %}>{{ p.label }}</option>{% endfor %}
+  </select></td>
+  <td><input type="date" name="arrive" value="{{ stop.arrive }}" form="stop-{{ stop.id }}" required></td>
+  <td><input type="date" name="depart" value="{{ stop.depart }}" form="stop-{{ stop.id }}"></td>
+  <td>
+    <form id="stop-{{ stop.id }}" method="post" action="/campaigns/{{ campaign.id.0 }}/news/stops/{{ stop.id }}" style="display: inline"><button>Save</button></form>
+    <form method="post" action="/campaigns/{{ campaign.id.0 }}/news/stops/{{ stop.id }}/delete" style="display: inline"><button>Delete</button></form>
+    <a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ stop.place }}?month={{ stop.arrive.month() }}">news there</a>
+  </td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
+<h2>Add a stop</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ traveller.id }}/stops">
+  <label>Place <select name="place" required>
+    <option value="">…</option>
+    {% for p in places %}<option value="{{ p.id }}">{{ p.label }}</option>{% endfor %}
+  </select></label>
+  <label>Arrives <input type="date" name="arrive" value="{{ next_arrive }}" required></label>
+  <label>Leaves <input type="date" name="depart"></label>
+  <button>Add</button>
+</form>
+<p>Without a day it leaves, the traveller passes through on the day it arrives.</p>
+<h2>Rename or delete</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ traveller.id }}" style="display: inline">
+  <input name="name" value="{{ traveller.name }}" required>
+  <button>Rename</button>
+</form>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/travellers/{{ traveller.id }}/delete" style="display: inline"
+      onsubmit="return confirm('Delete this traveller and all its stops?')">
+  <button>Delete traveller</button>
+</form>
+</div>
+{% endblock %}

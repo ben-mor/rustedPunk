@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ place_type.name }} · Loot{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/loot">Loot</a>{% endblock %}
+{% block content %}
+<div hx-boost="false">
+<h1>{{ place_type.name }}</h1>
+{% if !place_type.description.is_empty() %}<p>{{ place_type.description }}</p>{% endif %}
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/roll">
+  <input type="hidden" name="place_type" value="{{ place_type.id }}">
+  <label>Roll <input type="number" name="count" min="1" max="100" value="5" style="width: 4em" required> items here</label>
+  <button>Roll</button>
+</form>
+<h2>What is found here</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/place-types/{{ place_type.id }}">
+  <p><label>Name <input name="name" value="{{ place_type.name }}" required></label>
+  <label>What it is <input name="description" value="{{ place_type.description }}" size="40"></label></p>
+  <p>A roll here first picks a category by these weights, then an item of it.
+  0 or empty: never found here.</p>
+  <table>
+  <tr><th>Category</th><th>Weight</th><th>Chance</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td><a href="/campaigns/{{ campaign.id.0 }}/loot/categories/{{ row.category.id }}">{{ row.category.name }}</a></td>
+    <td><input type="number" name="weight_{{ row.category.id }}" min="0" value="{{ row.weight }}" style="width: 5em"></td>
+    <td>{{ row.chance }}</td>
+  </tr>
+  {% endfor %}
+  </table>
+  <button>Save</button>
+</form>
+<h2>Delete</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/loot/place-types/{{ place_type.id }}/delete"
+      onsubmit="return confirm('Delete this place type? The categories and items stay.')">
+  <button>Delete place type</button>
+</form>
+</div>
+{% endblock %}

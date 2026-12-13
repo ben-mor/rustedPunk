@@ -1,0 +1,282 @@
+# Starter list for loot (#38). `rusted-punk-server loot seed` (or the button
+# on the loot page) loads every category and place type the campaign does
+# not have yet; from then on the list lives in the database and is edited
+# there. Changing this file only affects campaigns that load it later.
+#
+# The items and weights are the GM's weighted list ("Liste_Gewichtet"),
+# translated and sorted into categories. A higher weight is more likely.
+# Without a place type a roll runs over all items by their weights, as on
+# the old spreadsheet (1 to the sum of all weights).
+#
+# A place type weights the categories: the roll first picks a category by
+# those weights, then an item of it by the item weights. A category a place
+# type does not list is never found there.
+#
+# Choices in braces are filled in when rolled:
+#   {1-75: hand, 76-100: push}   roll 1 to the highest number, take that part
+#   {1d100}                      a dice roll
+#   {Food}                       an item of that category
+
+# ---------------------------------------------------------------------------
+# Categories and items
+# ---------------------------------------------------------------------------
+
+[[categories]]
+name = "Clothing"
+items = [
+    { text = "Leather jacket", weight = 10 },
+    { text = "Leather trousers", weight = 10 },
+    { text = "Bulletproof vest (torso)", weight = 1 },
+    { text = "Bulletproof trousers", weight = 1 },
+    { text = "Heavy boots", weight = 10 },
+    { text = "Sandals", weight = 30 },
+    { text = "T-shirt", weight = 200 },
+    { text = "Trainers", weight = 20 },
+    { text = "Trousers", weight = 50 },
+    { text = "Underpants", weight = 100 },
+    { text = "Socks", weight = 100 },
+    { text = "Smart shoes", weight = 10 },
+    { text = "Belt", weight = 10 },
+    { text = "Belt buckle (a special one)", weight = 5 },
+    { text = "Hat", weight = 5 },
+    { text = "Scarf", weight = 25 },
+    { text = "Woolly hat", weight = 25 },
+    { text = "Jacket (not leather)", weight = 20 },
+    { text = "Coat", weight = 20 },
+    { text = "Pullover", weight = 20 },
+    { text = "Undershirt", weight = 50 },
+    { text = "Shirt", weight = 30 },
+    { text = "Waistcoat", weight = 10 },
+    { text = "Jeans", weight = 40 },
+    { text = "Balaclava", weight = 10 },
+    { text = "Cap", weight = 10 },
+    { text = "Gloves", weight = 10 },
+    { text = "Helmet", weight = 5 },
+    { text = "Sunglasses", weight = 50 },
+]
+
+[[categories]]
+name = "Household"
+items = [
+    { text = "Mug ({1-95: ceramic, 96-100: steel})", weight = 200 },
+    { text = "Plate ({1-95: ceramic, 96-100: steel})", weight = 200 },
+    { text = "Cutlery", weight = 200 },
+    { text = "Broom ({1-75: hand, 76-100: push})", weight = 100 },
+    { text = "Dustpan", weight = 75 },
+    { text = "Spice tin", weight = 10 },
+    { text = "Bin bags", weight = 5 },
+    { text = "Kitchen knife", weight = 100 },
+    { text = "Scissors", weight = 50 },
+    { text = "Bottle opener", weight = 50 },
+    { text = "Glass bottle", weight = 35 },
+    { text = "Wicker picnic basket", weight = 3 },
+]
+
+[[categories]]
+name = "Food"
+items = [
+    { text = "Bottle of spirits", weight = 30 },
+    { text = "Beer", weight = 5 },
+    { text = "Wine", weight = 5 },
+    { text = "Coffee", weight = 3 },
+    { text = "Tea", weight = 10 },
+    { text = "Boiled sweets", weight = 250 },
+    { text = "Chewing gum", weight = 50 },
+    { text = "Sugar drops", weight = 250 },
+    { text = "Lollipop", weight = 250 },
+    { text = "Drinking water", weight = 200 },
+    { text = "Bread", weight = 3 },
+    { text = "Tinned food", weight = 30 },
+    { text = "Dried fruit", weight = 5 },
+    { text = "Jerky", weight = 15 },
+    { text = "Jar of pickled gherkins", weight = 35 },
+    { text = "Drinks bottle (full)", weight = 200 },
+]
+
+[[categories]]
+name = "Weapons"
+items = [
+    { text = "Grach", weight = 2 },
+    { text = "AK", weight = 2 },
+    { text = "Pistol", weight = 2 },
+    { text = "Revolver", weight = 2 },
+    { text = "Rifle", weight = 2 },
+    { text = "Fancy weapon", weight = 1 },
+    { text = "Shotgun", weight = 1 },
+    { text = "Crate of ammunition ({1-45: 9mm, 46-85: 7.62, 86-90: 5.56, 91-96: 12 gauge, 97-100: .50 cal})", weight = 2 },
+    { text = "Heating pipe", weight = 500 },
+    { text = "Baseball bat", weight = 10 },
+    { text = "Hockey stick", weight = 25 },
+    { text = "Chair leg", weight = 500 },
+    { text = "Bow", weight = 5 },
+    { text = "Spear", weight = 3 },
+    { text = "Battle axe", weight = 1 },
+    { text = "Fire axe", weight = 3 },
+    { text = "Combat knife", weight = 3 },
+]
+
+[[categories]]
+name = "Electronics"
+items = [
+    { text = "Wristwatch", weight = 20 },
+    { text = "Vacuum cleaner", weight = 100 },
+    { text = "Hair dryer", weight = 100 },
+    { text = "Razor ({1-80: hand, 81-100: electric})", weight = 50 },
+    { text = "Torch", weight = 30 },
+    { text = "Epilator", weight = 10 },
+    { text = "Mixer ({1-25: milk frother, 26-58: stick blender, 59-92: hand mixer, 93-100: stand mixer})", weight = 5 },
+    { text = "Knife sharpener", weight = 3 },
+    { text = "Radio", weight = 15 },
+    { text = "Wall clock", weight = 35 },
+    { text = "Electric heater", weight = 3 },
+    { text = "Disks", weight = 130 },
+]
+
+[[categories]]
+name = "Tools"
+items = [
+    { text = "Screws, n x m mm ({1-67: wood, 68-100: steel})", weight = 35 },
+    { text = "Nails, n mm", weight = 35 },
+    { text = "Angle iron", weight = 15 },
+    { text = "Hammer", weight = 10 },
+    { text = "Screwdriver", weight = 25 },
+    { text = "Saw ({1-75: wood, 76-100: metal}, {1-50: coarse, 51-100: fine})", weight = 10 },
+    { text = "Wood axe", weight = 25 },
+    { text = "Hatchet", weight = 25 },
+    { text = "Crowbar", weight = 10 },
+    { text = "Heavy pry bar", weight = 2 },
+    { text = "File ({1-75: wood, 76-100: metal}, {1-50: coarse, 51-100: fine})", weight = 15 },
+    { text = "Ruler", weight = 35 },
+    { text = "Dividers", weight = 3 },
+    { text = "Set square / protractor", weight = 45 },
+    { text = "Spanner", weight = 30 },
+    { text = "Ratchet", weight = 20 },
+    { text = "Spirit level", weight = 5 },
+    { text = "Tape measure", weight = 35 },
+    { text = "Screwdriver bits", weight = 35 },
+    { text = "Allen keys", weight = 35 },
+    { text = "{1d100} cable ties ({1-10: long, 11-65: medium, 66-100: short})", weight = 8 },
+    { text = "Plane", weight = 1 },
+    { text = "Pickaxe", weight = 2 },
+    { text = "Sledgehammer", weight = 3 },
+    { text = "Wooden slats", weight = 3 },
+    { text = "Handcart", weight = 4 },
+    { text = "Car tyre", weight = 1 },
+    { text = "Tool bag", weight = 2 },
+    { text = "Toolbox", weight = 3 },
+]
+
+[[categories]]
+name = "Things"
+items = [
+    { text = "Nothing worth taking", weight = 1 },
+    { text = "Balloons", weight = 1 },
+    { text = "Backpack", weight = 10 },
+    { text = "Sleeping bag", weight = 5 },
+    { text = "Firelighters", weight = 35 },
+    { text = "Pencil", weight = 500 },
+    { text = "Ballpoint pen", weight = 350 },
+    { text = "Fountain pen", weight = 2 },
+    { text = "Ink", weight = 20 },
+    { text = "Drawing compass", weight = 35 },
+    { text = "Jerrycan ({1-10: 1 l, 11-30: 3 l, 31-67: 5 l, 68-90: 10 l, 91-100: 20 l}, {1-85: plastic, 86-100: metal})", weight = 200 },
+    { text = "Tobacco", weight = 3 },
+    { text = "Drugs", weight = 2 },
+    { text = "Compass", weight = 5 },
+    { text = "Dice", weight = 35 },
+    { text = "Playing cards", weight = 55 },
+    { text = "Envelope", weight = 15 },
+    { text = "Pipe", weight = 2 },
+    { text = "Pipe cleaners", weight = 5 },
+    { text = "Small casket", weight = 2 },
+    { text = "Leather cords", weight = 2 },
+    { text = "Small pouch on a string", weight = 2 },
+    { text = "Shoelaces", weight = 350 },
+    { text = "Epas", weight = 30 },
+]
+
+[[categories]]
+name = "Personal"
+items = [
+    { text = "Hair ties", weight = 25 },
+    { text = "Lipstick", weight = 31 },
+    { text = "Rouge", weight = 35 },
+    { text = "Cotton pads", weight = 120 },
+    { text = "Soap", weight = 350 },
+    { text = "Tweezers", weight = 15 },
+    { text = "Pocket mirror", weight = 5 },
+    { text = "Necklace ({1-67: plain, 68-90: playful, 91-100: textured}, {1-89: silver, 90-100: gold})", weight = 20 },
+    { text = "Ring", weight = 35 },
+    { text = "Bracelet ({1-67: plain, 68-90: playful, 91-100: textured}, {1-89: silver, 90-100: gold})", weight = 10 },
+    { text = "Bangle", weight = 4 },
+    { text = "Gemstone", weight = 1 },
+    { text = "Earrings", weight = 15 },
+]
+
+[[categories]]
+name = "Medical"
+items = [
+    { text = "First-aid box", weight = 5 },
+    { text = "Medkit", weight = 1 },
+    { text = "Sterile needle and thread", weight = 1 },
+    { text = "Sterile bandages", weight = 2 },
+    { text = "Bandages", weight = 5 },
+    { text = "Silver nitrate capsules", weight = 5 },
+]
+
+[[categories]]
+name = "Books"
+items = [
+    { text = "Novel", weight = 10 },
+    { text = "School book", weight = 3 },
+    { text = "Non-fiction book", weight = 5 },
+    { text = "Coffee-table book", weight = 4 },
+    { text = "Atlas", weight = 3 },
+    { text = "Adult magazine", weight = 15 },
+    { text = "Road map", weight = 4 },
+    { text = "Comic", weight = 45 },
+]
+
+# ---------------------------------------------------------------------------
+# Place types: category weights (categories left out: never found there)
+# ---------------------------------------------------------------------------
+
+[[place_types]]
+name = "Apartment"
+description = "a flat in a ruin: wardrobe, kitchen, bathroom"
+weights = { Clothing = 30, Household = 30, Personal = 15, Things = 15, Food = 10, Electronics = 10, Books = 5, Tools = 3, Medical = 2, Weapons = 2 }
+
+[[place_types]]
+name = "Library"
+description = "reading room, stacks, office"
+weights = { Books = 60, Things = 15, Household = 3, Personal = 3, Clothing = 2, Food = 2, Electronics = 2 }
+
+[[place_types]]
+name = "Park"
+description = "benches, bushes, a kiosk long looted"
+weights = { Things = 20, Clothing = 10, Food = 10, Weapons = 3, Personal = 3, Books = 2 }
+
+[[place_types]]
+name = "Workshop"
+description = "garage, workbench, shed"
+weights = { Tools = 60, Things = 15, Weapons = 8, Clothing = 5, Electronics = 5, Household = 3, Food = 3, Medical = 1 }
+
+[[place_types]]
+name = "Vehicle"
+description = "a car or truck left on the road"
+weights = { Things = 20, Clothing = 10, Food = 10, Tools = 10, Electronics = 5, Personal = 5, Books = 3, Medical = 3, Weapons = 3 }
+
+[[place_types]]
+name = "Corpse"
+description = "what someone carried"
+weights = { Clothing = 40, Things = 20, Personal = 15, Weapons = 10, Food = 8, Medical = 4, Electronics = 3 }
+
+[[place_types]]
+name = "Shop"
+description = "corner shop, kiosk, petrol station"
+weights = { Food = 40, Things = 20, Books = 10, Personal = 10, Household = 5 }
+
+[[place_types]]
+name = "Clinic"
+description = "doctor's practice, pharmacy, first-aid post"
+weights = { Medical = 40, Personal = 20, Household = 10, Things = 10, Clothing = 5, Books = 3, Food = 2 }

@@ -1,0 +1,206 @@
+# Starter tables for random encounters (#37). `rusted-punk-server encounters
+# seed` (or the button on the encounters page) loads every table the
+# campaign does not have yet; from then on the tables live in the database
+# and are edited there. Changing this file only affects campaigns that load
+# it later.
+#
+# Each table: name, description (where and when it fits) and entries with
+# text and weight (1 if left out). An entry's chance is its weight over the
+# sum of the table's weights; the roll is 1 to that sum.
+#
+# A table name in braces, e.g. {Names} or {Motive}, rolls on that table
+# (case does not matter), so name generators are plain tables too.
+#
+# Short and flexible on purpose: the GM adapts the encounter at the table.
+
+# ---------------------------------------------------------------------------
+# Encounters
+# ---------------------------------------------------------------------------
+
+[[tables]]
+name = "Road by day"
+description = "Between two places, on foot, with a cart or a vehicle, in daylight"
+entries = [
+    { text = "A dust storm comes up: 1d6 hours of poor sight; whoever keeps walking may lose the way", weight = 4 },
+    { text = "Peddler {Names} with a handcart full of {Goods}; wants to swap, not sell", weight = 6 },
+    { text = "1d6+2 raiders of the {Crew names} (knives, pipe guns, leather) block the road and want a toll", weight = 4 },
+    { text = "A burnt-out car by the road, still warm. Tracks lead away from it", weight = 3 },
+    { text = "A family on the move (2 adults, 1d3 kids) asks for water; they come from where the group is headed", weight = 4 },
+    { text = "A bridge is down: half a day around, or climb across (Athletics against 15)", weight = 3 },
+    { text = "A caravan with pack animals comes the other way; its leader {Names} swaps news for news", weight = 4 },
+    { text = "A pack of feral dogs (1d6+3) follows the group at a safe distance, waiting for weakness", weight = 3 },
+    { text = "An old signpost with a fresh chalk mark: a sign of the {Crew names}", weight = 2 },
+    { text = "A lone walker, {Names}, joins the group; wants {Motive}", weight = 4 },
+    { text = "A crashed drone in the scrub, battery flat, camera intact", weight = 2 },
+    { text = "A militia patrol (4, rifles, radio) checks who comes from where", weight = 3 },
+    { text = "Dead bodies by the road, already stripped; a note in a pocket names a meeting point", weight = 2 },
+    { text = "Sudden acid rain; skin and gear suffer unless the group finds cover", weight = 2 },
+    { text = "Nothing happens, but someone in the group is sure they are being watched", weight = 3 },
+]
+
+[[tables]]
+name = "Night camp"
+description = "Resting in the open or in a ruin, after dark"
+entries = [
+    { text = "The campfire draws strangers: {Names} and two companions; wants {Motive}", weight = 5 },
+    { text = "Rats in the supplies; in the morning a day's food is gone", weight = 4 },
+    { text = "Shots far off, then silence. At dawn, smoke on the horizon", weight = 3 },
+    { text = "A quiet thief: a child sneaks into camp and takes something shiny", weight = 3 },
+    { text = "A gale tears the tarps away; everyone is wet and tired (-1 to all until the next rest)", weight = 3 },
+    { text = "A wounded animal crawls up to the fire; the wound was made by a weapon", weight = 2 },
+    { text = "The watch hears an engine coming closer, then turning off", weight = 3 },
+    { text = "1d6+2 raiders of the {Crew names} try to rob the camp in its sleep", weight = 2 },
+    { text = "A radio picks up a conversation: {Rumours}", weight = 3 },
+    { text = "A calm night under the stars, like in the old days", weight = 6 },
+]
+
+[[tables]]
+name = "Settlement by day"
+description = "In an inhabited place, at the market or in its alleys"
+entries = [
+    { text = "Hawker {Names} praises {Goods} at a price too good to be true", weight = 6 },
+    { text = "A pickpocket (REF 8, Pick Pocket +6) tries the group", weight = 4 },
+    { text = "A quarrel at the well about who draws water first; fists are about to fly", weight = 4 },
+    { text = "Militia (2, clubs and pistol) ask about weapons and origin, and want a fee", weight = 4 },
+    { text = "A crier reads out news from elsewhere: {Rumours}", weight = 5 },
+    { text = "A doomsday preacher gathers followers; cyberware is a sin to them", weight = 3 },
+    { text = "A gang of kids offers guided tours and knows a lot about every newcomer", weight = 4 },
+    { text = "Mechanic {Names} needs a hand with a repair and pays in fuel", weight = 3 },
+    { text = "A public punishment on the square; the crowd is split", weight = 2 },
+    { text = "A backyard doctor, {Names}, treats wounds and asks no questions", weight = 3 },
+    { text = "Someone recognises one of the group (or thinks so) and wants {Motive}", weight = 3 },
+    { text = "Water runs short: rationing is called and the mood turns", weight = 2 },
+    { text = "A feast for a harvest, a wedding or a victory; food and booze for all", weight = 2 },
+]
+
+[[tables]]
+name = "Ruins"
+description = "Searching old buildings, halls and cellars"
+entries = [
+    { text = "The floor gives way: REF against 15 or 1d6 falling damage and one storey down", weight = 4 },
+    { text = "Other scavengers ({Names} and 1d3 others) got here first and do not share", weight = 5 },
+    { text = "A sealed room with supplies from before; the door is wired to an alarm", weight = 2 },
+    { text = "A nest of vermin (rats, wasps or worse); noise is a bad idea", weight = 3 },
+    { text = "An old booby trap of a former tenant (Awareness against 20 to spot it)", weight = 3 },
+    { text = "A hermit lives here and thinks the building is his; wants {Motive}", weight = 3 },
+    { text = "A working terminal with some power left; its files hold half a rumour: {Rumours}", weight = 2 },
+    { text = "Graffiti of the {Crew names}: this is their turf", weight = 4 },
+    { text = "A smell of death. A dead scavenger with a full backpack and a bullet hole", weight = 3 },
+    { text = "Nothing of use, only dust and memories", weight = 5 },
+]
+
+[[tables]]
+name = "Railway"
+description = "By the tracks, at a station or on board"
+entries = [
+    { text = "The train stops in the open: something on the tracks, maybe a trap", weight = 4 },
+    { text = "A fellow passenger, {Names}, offers cards and booze; wants {Motive}", weight = 5 },
+    { text = "The guards search for a stowaway, and find one", weight = 3 },
+    { text = "Traders wait at the station with {Goods}; the train stops only briefly", weight = 5 },
+    { text = "Passengers tell what they heard on the way: {Rumours}", weight = 5 },
+    { text = "Riders of the {Crew names} follow the train for a while and shoot at the last car", weight = 2 },
+    { text = "A crate in the luggage car moves", weight = 2 },
+    { text = "A delay: the driver haggles with a village over firewood and water", weight = 4 },
+]
+
+# ---------------------------------------------------------------------------
+# Building blocks (filled into other entries with {Name})
+# ---------------------------------------------------------------------------
+
+[[tables]]
+name = "Names"
+description = "A person's name; also the default name of a rolled NSC"
+entries = [
+    { text = "{First names} {Nicknames}", weight = 3 },
+    { text = "{First names}" },
+]
+
+[[tables]]
+name = "First names"
+description = "Building block for {Names}"
+entries = [
+    { text = "Ada" }, { text = "Bo" }, { text = "Cato" }, { text = "Dela" }, { text = "Emre" },
+    { text = "Fenja" }, { text = "Gero" }, { text = "Hanne" }, { text = "Ilko" }, { text = "Jule" },
+    { text = "Kasimir" }, { text = "Lotte" }, { text = "Milo" }, { text = "Nesrin" }, { text = "Ole" },
+    { text = "Pia" }, { text = "Quirin" }, { text = "Rieke" }, { text = "Sami" }, { text = "Tilda" },
+    { text = "Ugo" }, { text = "Vera" }, { text = "Wanja" }, { text = "Yara" }, { text = "Zeno" },
+]
+
+[[tables]]
+name = "Nicknames"
+description = "Building block for {Names}"
+entries = [
+    { text = "the Tough" }, { text = "One-Eye" }, { text = "Rustfinger" }, { text = "the Tall" },
+    { text = "Twoshot" }, { text = "the Quiet" }, { text = "Coppertooth" }, { text = "Scraphand" },
+    { text = "of the Heap" }, { text = "Glassbone" }, { text = "the Quick" }, { text = "Sparks" },
+    { text = "the Elder" }, { text = "Sandrunner" }, { text = "Threefinger" }, { text = "Fogchild" },
+]
+
+[[tables]]
+name = "Motive"
+description = "What a person wants, in one line"
+entries = [
+    { text = "water or food, today", weight = 3 },
+    { text = "a safe ride along", weight = 2 },
+    { text = "to find someone who went missing", weight = 2 },
+    { text = "to collect an old debt" },
+    { text = "medicine for a sick child", weight = 2 },
+    { text = "a stolen heirloom back" },
+    { text = "to hire the group for a job" },
+    { text = "to get rid of goods nobody should ask about" },
+    { text = "news from the place the group comes from", weight = 2 },
+    { text = "to join a gang and prove something for it" },
+    { text = "away from here, anywhere" },
+    { text = "revenge on a gang" },
+]
+
+[[tables]]
+name = "Goods"
+description = "What someone has to offer"
+entries = [
+    { text = "tins without labels", weight = 3 },
+    { text = "ammunition, not quite the right calibre", weight = 2 },
+    { text = "batteries", weight = 2 },
+    { text = "seeds in jars" },
+    { text = "expired medicine", weight = 2 },
+    { text = "engine spare parts", weight = 2 },
+    { text = "cloth and old clothes", weight = 2 },
+    { text = "home-made booze", weight = 2 },
+    { text = "books and maps from before" },
+    { text = "water filters" },
+]
+
+[[tables]]
+name = "Crew names"
+description = "A gang of the wasteland"
+entries = [
+    { text = "{Crew name start} {Crew name end}" },
+]
+
+[[tables]]
+name = "Crew name start"
+description = "Building block for {Crew names}"
+entries = [
+    { text = "Rust" }, { text = "Dust" }, { text = "Ash" }, { text = "Scrap" }, { text = "Glass" },
+    { text = "Chain" }, { text = "Acid" }, { text = "Iron" }, { text = "Thorn" }, { text = "Crow" },
+]
+
+[[tables]]
+name = "Crew name end"
+description = "Building block for {Crew names}"
+entries = [
+    { text = "Wolves" }, { text = "Rats" }, { text = "Brothers" }, { text = "Sisters" }, { text = "Eaters" },
+    { text = "Riders" }, { text = "Kings" }, { text = "Dogs" }, { text = "Children" }, { text = "Vultures" },
+]
+
+[[tables]]
+name = "Rumours"
+description = "What people say when the news tracker (#35) has nothing for the place"
+entries = [
+    { text = "somewhere up north there is clean water in plenty" },
+    { text = "a gang gathers people for a big raid" },
+    { text = "the next train comes late, the tracks are damaged" },
+    { text = "someone buys old electronics at any price" },
+    { text = "the ruins are haunted, the kids say" },
+    { text = "a sickness goes round; nobody knows where from" },
+]
