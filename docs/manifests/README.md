@@ -19,6 +19,7 @@ manifest disagree, fix whichever is wrong in the same change.
 | [chargen](chargen.md) | `src/chargen.rs`, `data/lifepath_*.toml` | Creation rules, lifepath, NSC generation |
 | [cli](cli.md) | `src/main.rs`, `src/lib.rs` | Demo binary, library surface, workspace, build and test |
 | [server](server.md) | `server/` | Web server: campaigns, permissions, player views, JSON API and HTML pages (M7) |
+| [news](news.md) | `server/src/news/` | News tracker: editable places and connections (with distance), events per place and month, spreading over connections and travellers with hand-entered stops, limited by each event's newsworthiness, Gnumeric import (#35, #60) |
 | [rules-sources](rules-sources.md) | `docs/rules/`, `tools/fandom.py` | Where the rules come from, wiki sync |
 | [campaign](campaign.md) | *(planned, M8)* | Workshop trading |
 
@@ -46,6 +47,7 @@ the library, never the other way round:
 ```
 rusted-punk-server  ->  rusted-punk (engine)
 inside the server:  api (JSON), web (HTML)  ->  service  ->  access, view, repo  ->  db
+                    api, web  ->  news::service  ->  news::{spread, train}, news::store
 ```
 
 ## Manifest layout

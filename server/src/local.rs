@@ -4,7 +4,7 @@
 //! replace where the user comes from. [`crate::config`] makes sure local mode
 //! listens on loopback only.
 
-use crate::model::{NewObject, Object, ObjectKind, Role, UserId, Visibility};
+use crate::model::{CampaignId, NewObject, Object, ObjectKind, Role, UserId, Visibility};
 use crate::repo::{self, RepoError, RepoResult};
 use rusqlite::Connection;
 use rusted_punk::Character;
@@ -31,15 +31,20 @@ pub fn local_gm(conn: &Connection) -> RepoResult<UserId> {
     Ok(user.id)
 }
 
-/// Adds the character as a GM-only NSC to the first campaign the GM runs
-/// (by id). For `rusted-punk-server import`, until there are forms for it.
-pub fn import_nsc(conn: &Connection, gm: UserId, character: &Character) -> RepoResult<Object> {
-    let campaign = repo::campaigns_of_user(conn, gm)?
+/// The first campaign (by id) the GM runs; command-line imports go there.
+pub fn gm_campaign(conn: &Connection, gm: UserId) -> RepoResult<CampaignId> {
+    repo::campaigns_of_user(conn, gm)?
         .into_iter()
         .filter(|(_, role)| *role == Role::Gm)
         .map(|(campaign, _)| campaign.id)
         .min()
-        .ok_or(RepoError::NotFound)?;
+        .ok_or(RepoError::NotFound)
+}
+
+/// Adds the character as a GM-only NSC to the first campaign the GM runs
+/// (by id). For `rusted-punk-server import`, until there are forms for it.
+pub fn import_nsc(conn: &Connection, gm: UserId, character: &Character) -> RepoResult<Object> {
+    let campaign = gm_campaign(conn, gm)?;
     let new =
         NewObject::from_character(campaign, ObjectKind::Nsc, gm, Visibility::GmOnly, character)?;
     repo::create_object(conn, &new)

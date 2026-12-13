@@ -37,5 +37,16 @@ cargo run -p rusted-punk-server -- import /tmp/rex.toml
 The same data is available as JSON under `/api/` (e.g. `curl http://127.0.0.1:8047/api/campaigns`).
 `RUSTEDPUNK_BIND` and `RUSTEDPUNK_DB` change port and database path; details in [docs/manifests/server.md](docs/manifests/server.md).
 
+The GM's news tracker (which place knows which news when) is filled from the news spreadsheet, then linked from the campaign page:
+
+```bash
+cargo run -p rusted-punk-server -- news import /path/to/events.gnumeric
+```
+
+Places and the connections between them (news delay, km, travel days) can be added and changed on the place pages or with `news place add|edit|delete` and `news connect`; news only pass between connected places.
+Travellers (trains, expeditions, …) carry news; enter where each one will be when on its page in the news tracker or with `news stop add TRAVELLER PLACE ARRIVE [DEPART]`.
+Each event has a newsworthiness (default 5): one less per connection or traveller leg, and at 0 the news stop; set it on the place page or with `news event edit EVENT --worth N`.
+Details, trains and the JSON API for agents: [docs/manifests/news.md](docs/manifests/news.md).
+
 # Documentation
 Component manifests: [docs/manifests/](docs/manifests/README.md)

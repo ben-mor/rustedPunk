@@ -48,6 +48,8 @@ pub enum Action {
     ListObjects,
     CreateObject,
     ManageMembers,
+    /// The GM's session prep (news tracker #35): read and change it.
+    PrepareSession,
 
     // On an object.
     /// Name and appearance only.
@@ -69,6 +71,7 @@ impl Action {
         Action::ListObjects,
         Action::CreateObject,
         Action::ManageMembers,
+        Action::PrepareSession,
         Action::ViewOutside,
         Action::ViewSheet,
         Action::ViewSecrets,
@@ -80,7 +83,10 @@ impl Action {
     fn is_on_object(self) -> bool {
         !matches!(
             self,
-            Action::ListObjects | Action::CreateObject | Action::ManageMembers
+            Action::ListObjects
+                | Action::CreateObject
+                | Action::ManageMembers
+                | Action::PrepareSession
         )
     }
 }
@@ -288,6 +294,7 @@ mod tests {
             (ListObjects,   true,  true),
             (CreateObject,  true,  false),
             (ManageMembers, true,  false),
+            (PrepareSession, true, false),
         ];
         for (action, gm, player) in table {
             let campaign = Resource::Campaign(CAMPAIGN);
