@@ -1,6 +1,6 @@
 # loot
 
-**Code:** `server/src/loot/` (in `rusted-punk-server`), `server/src/web/loot.rs`, `server/migrations/0007_loot.sql`, `server/templates/loot*.html`, starter list `data/loot.toml` · **Depends on:** `server` (campaigns, `authorize`), the engine (`DieRoller`), `toml` · **Used by:** the GM at the table, by hand and together with AI agents (JSON API).
+**Code:** `server/src/loot/` (in `rusted-punk-server`), `server/src/web/loot.rs`, `server/migrations/0008_loot.sql`, `server/templates/loot*.html`, starter list `data/loot.toml` · **Depends on:** `server` (campaigns, `authorize`), the engine (`DieRoller`), `toml` · **Used by:** the GM at the table, by hand and together with AI agents (JSON API).
 
 ## Purpose
 
@@ -174,7 +174,7 @@ naming neither stops the whole load.
 
 ## Persistence
 
-Migration `0007_loot`: `loot_categories` (campaign, unique name),
+Migration `0008_loot`: `loot_categories` (campaign, unique name),
 `loot_items` (category, text, weight ≥ 1, position), `loot_place_types`
 (campaign, unique name, description), `loot_place_type_weights` (place
 type, category, weight ≥ 1). Rows carry the campaign id; composite foreign
