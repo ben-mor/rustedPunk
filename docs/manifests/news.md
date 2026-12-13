@@ -108,7 +108,8 @@ the same as data: `{"how": "origin"}`, `{"how": "link", "from": place}` or
 
 | HTML (`web.rs`) | |
 |---|---|
-| `GET /campaigns/{c}/news[?month=]` | Places as a tree with how many events each knows in the month, attributes, carriers |
+| `GET /campaigns/{c}/news[?month=]` | Places as a tree with how many events each knows in the month, attributes, carriers; each train line with its stations (km from the first, travel days from the one before, stay) and a form for a train run |
+| `POST /campaigns/{c}/news/lines/{l}/runs` | Form `carrier`, `from`, `to` (station place numbers), `arrive`: the same as `news train`, then to the traveller's page |
 | `GET /campaigns/{c}/news/places/{p}[?month=]` | What people there know (month, where, what, since when and how, newsworthiness left of the event's), carriers present with what they bring, previous/next month, a form to add an event, the events that happened there with their newsworthiness as small forms |
 | `POST /campaigns/{c}/news/places/{p}/events` | The form (`month`, `text`, `newsworthiness`, empty: 5); refused if `Origin` names another host |
 | `POST /campaigns/{c}/news/events/{e}` | Form `newsworthiness` (and `month`, to come back to): change it, then back to the event's place |

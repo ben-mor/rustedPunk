@@ -52,5 +52,42 @@ connections.</p>
   <label>New traveller (a train, an expedition, …) <input name="name" required></label>
   <button>Add</button>
 </form>
+{% for line in lines %}
+<h2>{{ line.name }}</h2>
+<p>Stations in order; km from the first station. A train covers
+{{ line.km_per_day }} km a day.</p>
+<table>
+<tr><th>Station</th><th>km</th><th>Travel days</th><th>Stay (days)</th></tr>
+{% for st in line.stations %}
+<tr>
+  <td><a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ st.place }}?month={{ month }}">{{ st.name }}</a></td>
+  <td>{{ st.km }}</td>
+  <td>{% if let Some(days) = st.travel_days %}{{ days }}{% endif %}</td>
+  <td>{{ st.stay_days }}</td>
+</tr>
+{% endfor %}
+</table>
+<h3>Add a train run</h3>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/lines/{{ line.id }}/runs" hx-boost="false">
+  <label>Traveller <input name="carrier" list="travellers-{{ line.id }}" placeholder="Train 1" required></label>
+  <datalist id="travellers-{{ line.id }}">
+    {% for carrier in carriers %}<option value="{{ carrier.name }}">{% endfor %}
+  </datalist>
+  <label>arrives at <select name="from" required>
+    <option value="">–</option>
+    {% for st in line.stations %}<option value="{{ st.place }}">{{ st.name }}</option>{% endfor %}
+  </select></label>
+  <label>on <input name="arrive" placeholder="YYYY-MM-DD" size="10" required></label>
+  <label>and runs to <select name="to" required>
+    <option value="">–</option>
+    {% for st in line.stations %}<option value="{{ st.place }}">{{ st.name }}</option>{% endfor %}
+  </select></label>
+  <button>Add</button>
+</form>
+<p>Stops at every station in between, either direction, with the travel days
+and stays above; the stops are added to the traveller (a new name makes a new
+one). Change or delete single stops on the traveller's page, e.g. after a
+landslide. A round trip is two runs.</p>
+{% endfor %}
 {% endif %}
 {% endblock %}
