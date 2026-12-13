@@ -3,12 +3,13 @@ use crate::advantages::{
 };
 use crate::dice::{skill_check, CheckResult, DieRoller, Difficulty};
 use crate::health::WoundState;
+use crate::inventory::{Inventory, InventoryItem};
 use crate::melee::{
     dam_for_body, MartialArtsAction, MartialArtsStyle, MeleeClass, MELEE_GENERAL_CAP,
     SKILL_MELEE_GENERAL,
 };
+use crate::DamageType;
 use crate::{armor::HitZone, Armor};
-use crate::{inventory::Inventory, DamageType};
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DisplayFromStr};
 use std::collections::{BTreeMap, HashSet};
@@ -638,6 +639,15 @@ Character {{ \n\
         }
     }
 
+    /// Takes an item out of the inventory and hands it back (dropped, traded,
+    /// given away). Worn armor is taken off first, so the worn list never
+    /// points at an item that is gone. `None` if the character has no such item.
+    pub fn remove_item(&mut self, uuid: Uuid) -> Option<Box<dyn InventoryItem>> {
+        let item = self.inventory.remove(uuid)?;
+        self.worn_armor.retain(|&worn| worn != uuid);
+        Some(item)
+    }
+
     /// Hit the character with some damage
     ///
     /// This will apply damage to the armor (outer to inner) and then to the character.
@@ -1210,6 +1220,45 @@ mod tests {
                 .damage_notes
                 .starts_with("HitZone Stomach destroyed"));
         }
+    }
+
+    #[test]
+    fn test_remove_worn_armor_takes_it_off() {
+        let mut character = populated_character();
+        let flak_uuid = character
+            .inventory
+            .iter()
+            .find(|item| item.get_item().name == "Flak Vest")
+            .map(|item| item.get_item().uuid)
+            .unwrap();
+        let layers_before = character.worn_armor.len();
+
+        let removed = character
+            .remove_item(flak_uuid)
+            .expect("flak vest is there");
+        assert!(removed.is_armor());
+        assert!(character.inventory.get_item(flak_uuid).is_none());
+        assert!(!character.worn_armor.contains(&flak_uuid));
+        assert_eq!(character.worn_armor.len(), layers_before - 1);
+
+        // the remaining layers still work: no dangling uuid to panic on
+        character.calculate_armor_encumberance();
+        let mut roller = crate::dice::SequenceRoller::new(vec![1]);
+        character.hit(5, HitZone::Chest, DamageType::Blunt, false, &mut roller);
+    }
+
+    #[test]
+    fn test_remove_item_not_worn_and_unknown() {
+        let mut character = populated_character();
+        let rope = Item::new(None, "Rope".to_string(), 1, 800, 5, String::new());
+        let rope_uuid = rope.uuid;
+        character.inventory.push(Box::new(rope));
+        let worn_before = character.worn_armor.clone();
+
+        assert!(character.remove_item(rope_uuid).is_some());
+        assert_eq!(character.worn_armor, worn_before);
+        assert!(character.remove_item(rope_uuid).is_none());
+        assert_eq!(character.worn_armor, worn_before);
     }
 
     #[test]

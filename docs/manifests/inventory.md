@@ -14,6 +14,8 @@ mixed item types.
 | `trait InventoryItem` | `get_item() -> &Item`, `get_item_mut()`, `is_armor()` (default false), `as_any()`, `as_any_mut()`, `equals(&dyn InventoryItem)`. Requires `Display`. |
 | `Item { uuid, name, amount, weight_grams, price_eb, comment }` | Plain item. `Item::new(Option<Uuid>, …)`: `None` generates a v4 uuid, `Some` is for loading. Panics on negative `amount`, `weight_grams`, `price_eb`. |
 | `Inventory` | `new()`, `push(Box<dyn InventoryItem>)`, `get_item(uuid)`, `get_item_mut(uuid)`, `get_all_armor()`, `calculate_total_weight() -> i64`. |
+| `Inventory::remove(uuid) -> Option<Box<dyn InventoryItem>>` | Takes the item out and hands it back (concrete type intact), so it can go into another inventory. Keeps the order of the rest. `None` for an unknown uuid. On a character use `Character::remove_item`, which also takes worn armor off. |
+| `Inventory::iter()`, `iter_mut()`, `&Inventory: IntoIterator`, `len()`, `is_empty()` | All items as `&dyn InventoryItem` / `&mut dyn InventoryItem`, in the order they were added. |
 
 ## Design notes
 
@@ -48,6 +50,11 @@ readable error.
 
 ## Known gaps
 
-- Inventory has no way to remove an item or iterate over all items (#53).
+- No partial removal (take 3 of 10 bullets): change `amount` through `get_item_mut`,
+  or remove the whole stack.
+- `Inventory::remove` called on `character.inventory` directly skips the worn-armor
+  cleanup; the field is public, so nothing prevents it.
+- Deserializing an `Inventory` calls `unwrap()` on the inner result, so a broken
+  saved inventory panics instead of returning an error.
 - Saved as part of a `Character` (see [character](character.md), Persistence).
-- 7 tests.
+- 13 tests.
