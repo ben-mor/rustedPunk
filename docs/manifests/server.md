@@ -1,6 +1,6 @@
 # server
 
-**Code:** `server/` (package `rusted-punk-server`, edition 2021) · **Depends on:** the engine (`rusted-punk`), `axum`, `tokio`, `rusqlite`, `askama` · **Used by:** Ben in the browser, later players and AI agents.
+**Code:** `server/` (package `rusted-punk-server`, edition 2021) · **Depends on:** the engine (`rusted-punk`), `axum`, `tokio`, `rusqlite`, `askama`, `flate2` + `roxmltree` (news import) · **Used by:** Ben in the browser, later players and AI agents.
 
 ## Purpose
 
@@ -12,8 +12,9 @@ The server depends on the engine, never the other way round: the engine stays
 a pure rules library and knows nothing about users, permissions or the web.
 
 So far it serves one read-only vertical slice (list and view the characters
-and NSCs of a campaign) through two front doors, HTML pages and a JSON API,
-in **local mode** only (no login yet, #48).
+and NSCs of a campaign) and the GM's news tracker (#35, own manifest
+[news](news.md)) through two front doors, HTML pages and a JSON API, in
+**local mode** only (no login yet, #48).
 
 ## Start it locally
 
@@ -57,6 +58,7 @@ GM secrets.
 | Command | What it does |
 |---|---|
 | `rusted-punk-server` | Start the server in local mode |
+| `rusted-punk-server news import FILE [--replace]`, `news train ...` | News tracker, see [news](news.md) |
 | `rusted-punk-server import FILE` | Read a character TOML (as written by `chargen --save` or `Character::save_to_file`) and add it as a `gm_only` NSC to the first campaign `gm` runs |
 
 ## Public API
@@ -69,9 +71,12 @@ GM secrets.
 | `GET /api/campaigns/{c}/objects[?kind=character\|nsc]` → `[{id, kind, name}]` | `GET /campaigns/{c}` → characters and NSCs |
 | `GET /api/campaigns/{c}/objects/{id}` → the view | `GET /campaigns/{c}/objects/{id}` → the view as a page |
 
+The news tracker's routes (`/api/campaigns/{c}/news/...`,
+`/campaigns/{c}/news/...`, GM only) are listed in [news](news.md).
+
 `GET /health` → `{"status":"ok","schema_version":N}`, 503 if the database is
 unreachable. JSON errors are `{"error": "not found"}` etc. with the matching
-status.
+status; a 400 carries the reason (`{"error": "text is empty"}`).
 
 ### Modules
 
@@ -87,6 +92,7 @@ status.
 | `api`, `web` | The two front doors |
 | `local` | Local mode: `local_gm`, `import_nsc` |
 | `app` | `AppState`, `router`, `serve` (graceful shutdown) |
+| `news` | The news tracker (#35), see [news](news.md) |
 
 `main.rs` only wires these together.
 
@@ -108,7 +114,8 @@ with their secrets; `access` and `view` decide what leaves the server.
 `campaign(actor)`, `list_objects(actor, kind)` (`ObjectSummary { id, kind,
 name }` of what the actor may see, name from the view) and
 `get_object(actor, id)` (the `ObjectView`). Errors: `NotFound` (missing,
-hidden, other campaign, not a member: all the same), `Forbidden`, `Internal`.
+hidden, other campaign, not a member: all the same), `Forbidden`,
+`BadRequest(reason)`, `Internal`.
 The front doors never touch `repo` for objects, so whatever the view leaves
 out cannot reach them.
 
@@ -132,7 +139,8 @@ another campaign, and any action on the wrong kind of resource, is denied.
 | `Delete` | yes | no | no |
 
 On a campaign: `ListObjects` for every member (each object is still filtered),
-`CreateObject` and `ManageMembers` for the GM only.
+`CreateObject`, `ManageMembers` and `PrepareSession` (session prep such as the
+news tracker) for the GM only.
 
 ### Hidden information leaves no trace
 
@@ -208,6 +216,7 @@ that has reached `main`.**
 | `campaigns` | `id`, `name` |
 | `memberships` | `(user_id, campaign_id)` → `role` `gm` / `player` |
 | `objects` | everything a campaign holds, see below |
+| `news_*` | the news tracker (migration `0003_news`), see [news](news.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
 character, `nsc`; both store a serialized engine `Character`), `owner_id`,
@@ -230,14 +239,17 @@ objects there, and deleting a user who still owns objects fails.
 repository, the full permission table, projection, service, local mode, row
 flattening), `server/tests/health.rs` (starts the app on a real socket) and
 `server/tests/front_doors.rs` (both doors as every kind of actor; GM notes,
-hidden facts and hidden objects never reach players).
+hidden facts and hidden objects never reach players) and
+`server/tests/news.rs` (the news tracker through both doors).
 
 ## Known gaps
 
 - No login: local mode only, loopback only (#48). No config file yet; one
   comes with the login, which needs SMTP credentials.
-- Read-only: no forms, no writes. Objects come in via `import` or the
-  repository.
+- Objects are read-only: no forms, no writes. They come in via `import` or
+  the repository. The news tracker has the first writes (events, links,
+  trains); its HTML form checks `Origin` against `Host` so other sites cannot
+  post to the local server.
 - When a player's edit is written back, the hidden facts they never saw must
   be kept (merge, not replace). Whoever adds writes must handle this.
 - Hidden facts that point into arrays use indices (`/inventory/items/3/...`);

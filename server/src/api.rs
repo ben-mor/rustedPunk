@@ -7,10 +7,18 @@
 //! - `GET /api/campaigns/{campaign}/objects/{id}`: the user's view of one
 //!   object ([`crate::view::ObjectView`]).
 //!
+//! - News tracker (#35, GM only), under `/api/campaigns/{campaign}/news`:
+//!   `GET` everything; `GET lines`; `GET places/{place}?month=YYYY-MM` (what
+//!   people there know, and carriers present); `POST events` `{place, month,
+//!   text}`; `DELETE events/{id}`; `GET events/{id}/spread`; `PUT links`
+//!   `{a, b, delay_months}`; `POST trains` `{carrier, line, from, to,
+//!   arrive}`.
+//!
 //! Errors are `{"error": "..."}` with 404 (missing or hidden), 403, 400 or 500.
 
 use crate::app::AppState;
 use crate::model::{CampaignId, ObjectId, ObjectKind};
+use crate::news::{self, service as news_service};
 use crate::service::{self, CampaignEntry, ObjectSummary, ServiceError};
 use crate::view::ObjectView;
 use axum::extract::{Path, Query, State};
@@ -26,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/campaigns", get(campaigns))
         .route("/api/campaigns/{campaign}/objects", get(objects))
         .route("/api/campaigns/{campaign}/objects/{id}", get(object))
+        .merge(news_routes())
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +56,9 @@ impl IntoResponse for ApiError {
         let status = match &self.0 {
             ServiceError::NotFound => StatusCode::NOT_FOUND,
             ServiceError::Forbidden => StatusCode::FORBIDDEN,
+            ServiceError::BadRequest(why) => {
+                return (StatusCode::BAD_REQUEST, Json(json!({ "error": why }))).into_response();
+            }
             ServiceError::Internal(e) => {
                 eprintln!("rusted-punk-server: {e}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -57,7 +69,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-type ApiResult<T> = Result<Json<T>, ApiError>;
+pub(crate) type ApiResult<T> = Result<Json<T>, ApiError>;
 
 async fn campaigns(State(state): State<AppState>) -> ApiResult<Vec<CampaignEntry>> {
     let user = state.user();
@@ -89,4 +101,131 @@ async fn object(
         service::get_object(conn, &actor, id)
     })?;
     Ok(Json(view))
+}
+
+fn news_routes() -> Router<AppState> {
+    use axum::routing::{delete, post, put};
+    Router::new()
+        .route("/api/campaigns/{campaign}/news", get(news_world))
+        .route("/api/campaigns/{campaign}/news/lines", get(news_lines))
+        .route(
+            "/api/campaigns/{campaign}/news/places/{place}",
+            get(news_place),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/events",
+            post(news_add_event),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/events/{event}",
+            delete(news_delete_event),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/events/{event}/spread",
+            get(news_spread),
+        )
+        .route("/api/campaigns/{campaign}/news/links", put(news_set_link))
+        .route(
+            "/api/campaigns/{campaign}/news/trains",
+            post(news_add_train),
+        )
+}
+
+/// Runs `f` as the request's user acting in `campaign`.
+fn as_actor<T>(
+    state: &AppState,
+    campaign: CampaignId,
+    f: impl FnOnce(&rusqlite::Connection, &crate::access::Actor) -> service::ServiceResult<T>,
+) -> ApiResult<T> {
+    let user = state.user();
+    let value = state.with_db(|conn| {
+        let actor = service::actor(conn, user, campaign)?;
+        f(conn, &actor)
+    })?;
+    Ok(Json(value))
+}
+
+async fn news_world(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+) -> ApiResult<news::World> {
+    as_actor(&state, campaign, news_service::world)
+}
+
+async fn news_lines(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+) -> ApiResult<Vec<news::train::Line>> {
+    as_actor(&state, campaign, news_service::lines)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MonthQuery {
+    pub month: Option<news::Month>,
+}
+
+async fn news_place(
+    State(state): State<AppState>,
+    Path((campaign, place)): Path<(CampaignId, news::PlaceId)>,
+    Query(query): Query<MonthQuery>,
+) -> ApiResult<news_service::PlaceNews> {
+    as_actor(&state, campaign, |conn, actor| {
+        let world = news_service::world(conn, actor)?;
+        let month = query
+            .month
+            .or_else(|| news_service::default_month(&world))
+            .ok_or_else(|| ServiceError::BadRequest("month missing (YYYY-MM)".to_string()))?;
+        news_service::place_news_in(&world, place, month)
+    })
+}
+
+async fn news_add_event(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(new): Json<news_service::NewEvent>,
+) -> Result<(StatusCode, Json<news::Event>), ApiError> {
+    let event = as_actor(&state, campaign, |conn, actor| {
+        news_service::add_event(conn, actor, &new)
+    })?;
+    Ok((StatusCode::CREATED, event))
+}
+
+async fn news_delete_event(
+    State(state): State<AppState>,
+    Path((campaign, event)): Path<(CampaignId, news::EventId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        news_service::delete_event(conn, actor, event)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn news_spread(
+    State(state): State<AppState>,
+    Path((campaign, event)): Path<(CampaignId, news::EventId)>,
+) -> ApiResult<Vec<news_service::SpreadEntry>> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::event_spread(conn, actor, event)
+    })
+}
+
+async fn news_set_link(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(link): Json<news_service::LinkRequest>,
+) -> ApiResult<news::Link> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::set_link(conn, actor, &link)
+    })
+}
+
+async fn news_add_train(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(run): Json<news_service::TrainRun>,
+) -> Result<(StatusCode, Json<news::Carrier>), ApiError> {
+    let carrier = as_actor(&state, campaign, |conn, actor| {
+        news_service::add_train_run(conn, actor, &run)
+    })?;
+    Ok((StatusCode::CREATED, carrier))
 }

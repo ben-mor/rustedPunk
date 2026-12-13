@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ news.place.name }} · News{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a> · <a href="/campaigns/{{ campaign.id.0 }}/news?month={{ news.month }}">News</a>{% endblock %}
+{% block content %}
+<h1>{{ news.place.name }} in {{ news.month }}</h1>
+<p>
+  <a href="?month={{ previous }}">← {{ previous }}</a> ·
+  <a href="?month={{ next }}">{{ next }} →</a>
+</p>
+{% if !news.place.attributes.is_empty() %}<p class="notes">{{ news.place.attributes }}</p>{% endif %}
+<h2>What people here know</h2>
+{% let entries = news.known %}
+{% include "news_known.html" %}
+{% for carrier in news.carriers_here %}
+<h2>{{ carrier.name }} is here ({{ carrier.arrive }} to {{ carrier.depart }}) and brings</h2>
+{% let entries = carrier.brings %}
+{% include "news_known.html" %}
+{% endfor %}
+<h2>Add an event here</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places/{{ news.place.id }}/events">
+  <label>Month <input name="month" value="{{ news.month }}" placeholder="YYYY-MM" size="8"></label>
+  <label>What happened <input name="text" size="60"></label>
+  <button>Add</button>
+</form>
+{% endblock %}

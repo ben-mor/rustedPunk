@@ -19,6 +19,8 @@ pub enum ServiceError {
     NotFound,
     /// The user may see the campaign but not do this there.
     Forbidden,
+    /// The request does not make sense, e.g. an empty text.
+    BadRequest(String),
     Internal(RepoError),
 }
 
@@ -27,6 +29,7 @@ impl fmt::Display for ServiceError {
         match self {
             ServiceError::NotFound => f.write_str("not found"),
             ServiceError::Forbidden => f.write_str("not allowed"),
+            ServiceError::BadRequest(why) => write!(f, "bad request: {why}"),
             ServiceError::Internal(e) => write!(f, "internal error: {e}"),
         }
     }

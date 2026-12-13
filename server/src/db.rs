@@ -24,6 +24,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0002_data_model",
         sql: include_str!("../migrations/0002_data_model.sql"),
     },
+    Migration {
+        name: "0003_news",
+        sql: include_str!("../migrations/0003_news.sql"),
+    },
 ];
 
 #[derive(Debug)]

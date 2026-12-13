@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}News · {{ campaign.name }}{% endblock %}
+{% block nav %} · <a href="/campaigns/{{ campaign.id.0 }}">{{ campaign.name }}</a>{% endblock %}
+{% block content %}
+<h1>News</h1>
+{% if places.is_empty() %}
+<p>No places yet. Import the news spreadsheet with
+<code>rusted-punk-server news import FILE.gnumeric</code>.</p>
+{% else %}
+<form method="get" action="/campaigns/{{ campaign.id.0 }}/news">
+  <label>Month <input name="month" value="{{ month }}" placeholder="YYYY-MM" size="8"></label>
+  <button>Show</button>
+</form>
+<p>What people know in {{ month }}; {{ event_count }} events in total.</p>
+<table>
+<tr><th>Place</th><th>Knows</th><th>Attributes</th></tr>
+{% for row in places %}
+<tr>
+  <td style="padding-left: {{ row.depth * 2 }}em"><a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ row.id }}?month={{ month }}">{{ row.name }}</a></td>
+  <td>{{ row.known }}</td>
+  <td class="notes">{{ row.attributes }}</td>
+</tr>
+{% endfor %}
+</table>
+<h2>Carriers</h2>
+{% if carriers.is_empty() %}
+<p>None yet. Add trains with <code>rusted-punk-server news train</code> or <code>POST /api/campaigns/{{ campaign.id.0 }}/news/trains</code>.</p>
+{% else %}
+<ul>
+{% for carrier in carriers %}
+  <li>{{ carrier.name }}: {{ carrier.stops }} stops{% if let Some(span) = carrier.span %}, {{ span }}{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+{% endblock %}

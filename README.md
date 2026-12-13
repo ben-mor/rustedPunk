@@ -37,5 +37,13 @@ cargo run -p rusted-punk-server -- import /tmp/rex.toml
 The same data is available as JSON under `/api/` (e.g. `curl http://127.0.0.1:8047/api/campaigns`).
 `RUSTEDPUNK_BIND` and `RUSTEDPUNK_DB` change port and database path; details in [docs/manifests/server.md](docs/manifests/server.md).
 
+The GM's news tracker (which place knows which news when) is filled from the news spreadsheet, then linked from the campaign page:
+
+```bash
+cargo run -p rusted-punk-server -- news import /path/to/events.gnumeric
+```
+
+Details, trains and the JSON API for agents: [docs/manifests/news.md](docs/manifests/news.md).
+
 # Documentation
 Component manifests: [docs/manifests/](docs/manifests/README.md)

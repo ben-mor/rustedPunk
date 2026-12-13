@@ -1,0 +1,15 @@
+{% if entries.is_empty() %}
+<p>Nothing.</p>
+{% else %}
+<table>
+<tr><th>Month</th><th>Where</th><th>What</th><th>Known since</th></tr>
+{% for e in entries %}
+<tr>
+  <td>{{ e.known.month }}</td>
+  <td>{{ e.origin_name }}</td>
+  <td>{{ e.known.text }}</td>
+  <td>{{ e.known.since }}, {{ e.how }}</td>
+</tr>
+{% endfor %}
+</table>
+{% endif %}
