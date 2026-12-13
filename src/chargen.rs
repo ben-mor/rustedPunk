@@ -214,6 +214,9 @@ struct LifepathTableEntry {
     text: String,
     /// Follow-up table to roll on afterwards.
     goto: Option<String>,
+    /// How often to roll the `goto` table (one sibling relationship per
+    /// sibling, #44). Defaults to once.
+    repeat: Option<i32>,
 }
 
 /// One resolved lifepath line: which table said what.
@@ -265,7 +268,9 @@ fn resolve_table(
         text: entry.text.clone(),
     });
     if let Some(next) = &entry.goto {
-        resolve_table(data, next, age, roller, events, depth + 1);
+        for _ in 0..entry.repeat.unwrap_or(1) {
+            resolve_table(data, next, age, roller, events, depth + 1);
+        }
     }
 }
 
@@ -585,7 +590,10 @@ mod tests {
 
         [tables.siblings]
         title = "Siblings"
-        entries = [ { min = 1, max = 10, text = "some" } ]
+        entries = [
+            { min = 1, max = 5, text = "close" },
+            { min = 6, max = 10, text = "distant" },
+        ]
 
         [tables.mood]
         title = "Mood"
@@ -623,7 +631,25 @@ mod tests {
             background_events(&test_lifepath(), &mut roller),
             vec![
                 event(0, "Family", "large"),
-                event(0, "Siblings", "some"),
+                event(0, "Siblings", "close"),
+                event(0, "Mood", "grumpy"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_repeat_rolls_the_goto_table_that_often() {
+        let mut data = test_lifepath();
+        data.tables.get_mut("family").unwrap().entries[1].repeat = Some(3);
+        // family 7 -> "large", siblings three times (2, 8, 5), then mood (4)
+        let mut roller = SequenceRoller::new(vec![7, 2, 8, 5, 4]);
+        assert_eq!(
+            background_events(&data, &mut roller),
+            vec![
+                event(0, "Family", "large"),
+                event(0, "Siblings", "close"),
+                event(0, "Siblings", "distant"),
+                event(0, "Siblings", "close"),
                 event(0, "Mood", "grumpy"),
             ]
         );
@@ -665,6 +691,7 @@ mod tests {
     /// - every d10 result 1..=10 matches exactly one entry of each table,
     ///   so no entry is unreachable and no roll falls into a gap,
     /// - every `goto` names an existing table,
+    /// - `repeat` is at least 1 and only appears next to a `goto`,
     /// - every table is reachable from an entry point,
     /// - no `goto` chain loops.
     #[test]
@@ -731,6 +758,16 @@ mod tests {
                     name,
                     entry.text,
                     next
+                );
+            }
+            if let Some(repeat) = entry.repeat {
+                assert!(
+                    entry.goto.is_some() && repeat >= 1,
+                    "{:?}: table '{}' entry '{}' has repeat = {} without a goto or below 1",
+                    variant,
+                    name,
+                    entry.text,
+                    repeat
                 );
             }
         }

@@ -63,9 +63,9 @@ entries = [
 title = "Geschwister"
 entries = [
     { min = 1, max = 2, text = "Ein Geschwister", goto = "sibling_feeling" },
-    { min = 3, max = 4, text = "Zwei Geschwister", goto = "sibling_feeling" },
-    { min = 5, max = 6, text = "Drei Geschwister", goto = "sibling_feeling" },
-    { min = 7, max = 7, text = "Vier Geschwister", goto = "sibling_feeling" },
+    { min = 3, max = 4, text = "Zwei Geschwister", goto = "sibling_feeling", repeat = 2 },
+    { min = 5, max = 6, text = "Drei Geschwister", goto = "sibling_feeling", repeat = 3 },
+    { min = 7, max = 7, text = "Vier Geschwister", goto = "sibling_feeling", repeat = 4 },
     { min = 8, max = 10, text = "Einzelkind" },
 ]
 
