@@ -1,9 +1,41 @@
 # rustedPunk
 A cyberpunk 2020 RPG project in rust
 
-# Documentation
-Component manifests: [docs/manifests/](docs/manifests/README.md)
-
 # Scope
 This is a software for the tabletop role playing game Cyberpunk 2020.
 It incorporates the home rules of our gaming table, so if you plan to play vanilla you will need to make adaptations.
+
+The project is a Cargo workspace:
+
+- `rusted-punk` (repo root): the rules engine, a pure library, plus a small demo binary.
+- `rusted-punk-server` (`server/`): a web server for running a campaign (characters, NSCs, GM secrets), built on the engine.
+
+# Getting started
+Requires a Rust toolchain (cargo).
+
+```bash
+cargo test --workspace                     # run all tests
+cargo run -- chargen --desaster Rex Nomad 27   # roll a random NSC
+```
+
+## Web server (local mode)
+```bash
+cargo run -p rusted-punk-server            # then open http://127.0.0.1:8047/
+```
+
+The server runs in local mode: it only listens on 127.0.0.1 and everyone using it acts as the GM (there is no login yet).
+On the first start it creates its SQLite database at `~/.local/share/rustedpunk/rustedpunk.sqlite` (outside the repository, because it holds GM secrets), a user `gm` and a campaign `Desaster`.
+Stop it with Ctrl-C; back it up by copying the database file while the server is stopped.
+
+To have something to look at, roll an NSC and import it:
+
+```bash
+cargo run -- chargen --desaster --save /tmp/rex.toml Rex Nomad 27
+cargo run -p rusted-punk-server -- import /tmp/rex.toml
+```
+
+The same data is available as JSON under `/api/` (e.g. `curl http://127.0.0.1:8047/api/campaigns`).
+`RUSTEDPUNK_BIND` and `RUSTEDPUNK_DB` change port and database path; details in [docs/manifests/server.md](docs/manifests/server.md).
+
+# Documentation
+Component manifests: [docs/manifests/](docs/manifests/README.md)
