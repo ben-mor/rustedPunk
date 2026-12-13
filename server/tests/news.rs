@@ -792,3 +792,53 @@ async fn the_gm_sets_how_far_news_travel() {
     .await;
     assert!(page.contains(&format!("action=\"/campaigns/{c}/news/events/{id}\"")));
 }
+
+#[tokio::test]
+async fn the_news_page_shows_the_line_and_adds_a_train_run() {
+    let s = setup();
+    let c = s.campaign.0;
+    let (_, body) = get(&s.gm, &format!("/api/campaigns/{c}/news/lines")).await;
+    let line = json_of(&body)[0].clone();
+    let port = line["stations"][1]["place"].clone();
+    let (status, html) = get(&s.gm, &format!("/campaigns/{c}/news")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("<h2>Coast</h2>"));
+    assert!(html.contains("Add a train run"));
+    assert!(html.contains("<td>1000</td>"));
+
+    let form = |body: String| {
+        let request = Request::post(format!("/campaigns/{c}/news/lines/{}/runs", line["id"]))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::HOST, "127.0.0.1:8047")
+            .header(header::ORIGIN, "http://127.0.0.1:8047")
+            .body(Body::from(body))
+            .unwrap();
+        request
+    };
+    let run = format!(
+        "carrier=Train+3&from={}&to={port}&arrive=2001-03-01",
+        s.town
+    );
+    assert_eq!(
+        send(&s.player, form(run.clone())).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(send(&s.gm, form(run)).await.0, StatusCode::SEE_OTHER);
+    let (_, body) = get(&s.gm, &format!("/api/campaigns/{c}/news/travellers")).await;
+    let train = json_of(&body)[0].clone();
+    assert_eq!(train["name"], "Train 3");
+    let stops = train["stops"].as_array().unwrap();
+    assert_eq!(stops.len(), 2);
+    // Two days at the town, then 1000 km at 100 km a day.
+    assert_eq!(stops[1]["arrive"], "2001-03-13");
+
+    let off_line = format!(
+        "carrier=Train+3&from={}&to={port}&arrive=2001-06-01",
+        s.farm
+    );
+    let (status, body) = send(&s.gm, form(off_line)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("not a station"));
+    let missing = "carrier=Train+3&from=&to=&arrive=2001-06-01".to_string();
+    assert_eq!(send(&s.gm, form(missing)).await.0, StatusCode::BAD_REQUEST);
+}

@@ -4,8 +4,8 @@
 use super::spread::{self, Known, Reached, Via};
 use super::train::Line;
 use super::{
-    store, Carrier, CarrierId, Day, Event, EventId, Link, Month, Place, PlaceId, Stop, StopId,
-    StopTimes, World, DEFAULT_NEWSWORTHINESS,
+    store, Carrier, CarrierId, Day, Event, EventId, LineId, Link, Month, Place, PlaceId, Stop,
+    StopId, StopTimes, World, DEFAULT_NEWSWORTHINESS,
 };
 use crate::access::{authorize, Action, Actor, Resource};
 use crate::service::{ServiceError, ServiceResult};
@@ -435,24 +435,58 @@ pub struct TrainRun {
 
 pub fn add_train_run(conn: &Connection, actor: &Actor, run: &TrainRun) -> ServiceResult<Carrier> {
     allowed(actor)?;
+    let line = store::find_line(conn, actor.campaign, &run.line)?
+        .ok_or_else(|| ServiceError::BadRequest(format!("no line {:?}", run.line)))?;
+    let place = |name: &str| -> ServiceResult<PlaceId> {
+        Ok(store::find_place(conn, actor.campaign, name)?
+            .ok_or_else(|| ServiceError::BadRequest(format!("no place {name:?}")))?
+            .id)
+    };
+    let (from, to) = (place(&run.from)?, place(&run.to)?);
+    run_train(conn, actor, &run.carrier, &line, from, to, run.arrive)
+}
+
+/// The same as [`add_train_run`] with the line and stations by number, for
+/// the form on the news page.
+pub fn add_train_run_at(
+    conn: &Connection,
+    actor: &Actor,
+    carrier: &str,
+    line: LineId,
+    from: PlaceId,
+    to: PlaceId,
+    arrive: Day,
+) -> ServiceResult<Carrier> {
+    allowed(actor)?;
+    let line = store::list_lines(conn, actor.campaign)?
+        .into_iter()
+        .find(|l| l.id == line)
+        .ok_or(ServiceError::NotFound)?;
+    run_train(conn, actor, carrier, &line, from, to, arrive)
+}
+
+fn run_train(
+    conn: &Connection,
+    actor: &Actor,
+    carrier: &str,
+    line: &Line,
+    from: PlaceId,
+    to: PlaceId,
+    arrive: Day,
+) -> ServiceResult<Carrier> {
     let bad = |what: String| ServiceError::BadRequest(what);
-    if run.carrier.trim().is_empty() {
+    if carrier.trim().is_empty() {
         return Err(bad("carrier name is empty".to_string()));
     }
-    let line = store::find_line(conn, actor.campaign, &run.line)?
-        .ok_or_else(|| bad(format!("no line {:?}", run.line)))?;
-    let station = |name: &str| -> ServiceResult<usize> {
-        let place = store::find_place(conn, actor.campaign, name)?
-            .ok_or_else(|| bad(format!("no place {name:?}")))?;
-        line.station_at(place.id)
-            .ok_or_else(|| bad(format!("{name:?} is not a station of {:?}", line.name)))
+    let station = |place: PlaceId| -> ServiceResult<usize> {
+        line.station_at(place)
+            .ok_or_else(|| bad(format!("place {place} is not a station of {:?}", line.name)))
     };
-    let (from, to) = (station(&run.from)?, station(&run.to)?);
-    let stops = line.schedule(from, to, run.arrive);
+    let stops = line.schedule(station(from)?, station(to)?, arrive);
     let tx = conn
         .unchecked_transaction()
         .map_err(crate::repo::RepoError::from)?;
-    let id = store::carrier_named(&tx, actor.campaign, run.carrier.trim())?;
+    let id = store::carrier_named(&tx, actor.campaign, carrier.trim())?;
     let existing = carrier_in(&tx, actor, id)?;
     for stop in &stops {
         check_stop(&existing, stop, None)?;
