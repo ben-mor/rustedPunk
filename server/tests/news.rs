@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use rusted_punk_server::model::{CampaignId, Role};
 use rusted_punk_server::news::train::Station;
-use rusted_punk_server::news::{store, Month, PlaceId};
+use rusted_punk_server::news::{store, Link, Month, PlaceId};
 use rusted_punk_server::{db, repo, router, AppState};
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -36,7 +36,7 @@ fn setup() -> Setup {
     let port = store::create_place(&conn, campaign, None, "Port", "")
         .unwrap()
         .id;
-    store::set_link(&conn, campaign, town, farm, 1).unwrap();
+    store::set_link(&conn, campaign, &Link::new(town, farm, 1)).unwrap();
     let month: Month = "2001-03".parse().unwrap();
     store::create_event(&conn, campaign, town, month, SECRET_EVENT).unwrap();
     let station = |place, km| Station {
@@ -466,4 +466,259 @@ async fn players_get_no_travellers() {
     }
     let (_, body) = get(&s.gm, &format!("{news}/travellers")).await;
     assert_eq!(json_of(&body)[0]["stops"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn agents_edit_places_and_connections_through_the_api() {
+    let s = setup();
+    let c = s.campaign.0;
+    let news = format!("/api/campaigns/{c}/news");
+    let (status, body) = send_json(
+        &s.gm,
+        "POST",
+        &format!("{news}/places"),
+        Some(json!({"name": "Mill", "parent": s.town.0, "attributes": "grain"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mill = json_of(&body)["id"].clone();
+    let (status, body) = send_json(
+        &s.gm,
+        "POST",
+        &format!("{news}/places"),
+        Some(json!({"name": "Quarry"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let quarry = json_of(&body)["id"].clone();
+
+    // Rename the mill and move it to the top; the attributes stay.
+    let (status, body) = send_json(
+        &s.gm,
+        "PATCH",
+        &format!("{news}/places/{mill}"),
+        Some(json!({"name": "Old mill", "parent": null})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let place = json_of(&body);
+    assert_eq!(place["parent"], Value::Null);
+    assert_eq!(place["attributes"], "grain");
+    let (status, _) = send_json(
+        &s.gm,
+        "PATCH",
+        &format!("{news}/places/{}", s.town),
+        Some(json!({"parent": s.farm.0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A road from the quarry to the town, with its distance.
+    let (status, body) = send_json(
+        &s.gm,
+        "PUT",
+        &format!("{news}/links"),
+        Some(json!({"a": quarry, "b": s.town.0, "delay_months": 1, "km": 80, "travel_days": 3})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, body) = get(&s.gm, &news).await;
+    let world = json_of(&body);
+    let road = world["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["km"] == 80)
+        .cloned()
+        .expect("the road");
+    assert_eq!(road["travel_days"], 3);
+    // The quarry hears of the town's secret a month later.
+    let (_, body) = get(&s.gm, &format!("{news}/places/{quarry}?month=2001-04")).await;
+    assert_eq!(json_of(&body)["known"][0]["text"], SECRET_EVENT);
+
+    let (status, _) = send_json(
+        &s.gm,
+        "DELETE",
+        &format!("{news}/links/{}/{quarry}", s.town),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = get(&s.gm, &format!("{news}/places/{quarry}?month=2001-12")).await;
+    assert_eq!(json_of(&body)["known"], json!([]));
+
+    // The town still has the farm as a sub-area.
+    let (status, body) =
+        send_json(&s.gm, "DELETE", &format!("{news}/places/{}", s.town), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("sub-areas"), "{body}");
+    let (status, _) = send_json(&s.gm, "DELETE", &format!("{news}/places/{mill}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = get(&s.gm, &format!("{news}/places/{mill}?month=2001-01")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_place_forms_edit_places_and_connections() {
+    let s = setup();
+    let c = s.campaign.0;
+    let here = "http://127.0.0.1:8047";
+    let form = |path: String, body: String, origin: &str| {
+        Request::post(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::HOST, "127.0.0.1:8047")
+            .header(header::ORIGIN, origin)
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let places = format!("/campaigns/{c}/news/places");
+    let body = "name=Quarry&parent=&attributes=stone".to_string();
+    let (status, _) = send(
+        &s.gm,
+        form(places.clone(), body.clone(), "https://evil.example"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let response = router(s.gm.clone())
+        .oneshot(form(places.clone(), body, here))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let quarry_page = response.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let quarry: i64 = quarry_page.rsplit('/').next().unwrap().parse().unwrap();
+
+    // Connect it to the town, then change the distance.
+    let connections = format!("{quarry_page}/connections");
+    let connect = |body: String| form(connections.clone(), body, here);
+    let (status, _) = send(
+        &s.gm,
+        connect(format!(
+            "other={}&delay_months=1&km=80&travel_days=",
+            s.town
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (status, body) = send(
+        &s.gm,
+        connect(format!("other={}&delay_months=1&km=far", s.town)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("whole number"));
+    let (status, _) = send(
+        &s.gm,
+        connect(format!(
+            "other={}&delay_months=2&km=85&travel_days=3",
+            s.town
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (status, html) = get(&s.gm, &quarry_page).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("value=\"85\"") && html.contains("stone"));
+    let (_, overview) = get(&s.gm, &format!("/campaigns/{c}/news")).await;
+    assert!(overview.contains("Quarry") && overview.contains("Add a place"));
+
+    // Rename it, make it a sub-area of the town, then remove the road.
+    let body = format!("name=Stone+pit&parent={}&attributes=stone", s.town);
+    let (status, _) = send(&s.gm, form(quarry_page.clone(), body, here)).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, body) = get(&s.gm, &format!("/api/campaigns/{c}/news")).await;
+    let world = json_of(&body);
+    let pit = world["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == quarry)
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        (pit["name"].clone(), pit["parent"].clone()),
+        (json!("Stone pit"), json!(s.town.0))
+    );
+    let delete_road = format!("{connections}/{}/delete", s.town);
+    let (status, _) = send(&s.gm, form(delete_road, String::new(), here)).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+
+    // The town has sub-areas and cannot be deleted; the stone pit can.
+    let (status, page) = get(&s.gm, &format!("{places}/{}", s.town)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("delete or move its sub-areas first"));
+    let delete_town = format!("{places}/{}/delete", s.town);
+    let (status, _) = send(&s.gm, form(delete_town, String::new(), here)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = send(
+        &s.gm,
+        form(format!("{quarry_page}/delete"), String::new(), here),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, overview) = get(&s.gm, &format!("/campaigns/{c}/news")).await;
+    assert!(!overview.contains("Stone pit"));
+}
+
+#[tokio::test]
+async fn players_cannot_touch_places_or_connections() {
+    let s = setup();
+    let c = s.campaign.0;
+    let news = format!("/api/campaigns/{c}/news");
+    let town = s.town.0;
+    let farm = s.farm.0;
+    for (method, path, body) in [
+        ("POST", format!("{news}/places"), Some(json!({"name": "X"}))),
+        (
+            "PATCH",
+            format!("{news}/places/{town}"),
+            Some(json!({"name": "X"})),
+        ),
+        ("DELETE", format!("{news}/places/{farm}"), None),
+        (
+            "PUT",
+            format!("{news}/links"),
+            Some(json!({"a": town, "b": farm, "km": 1})),
+        ),
+        ("DELETE", format!("{news}/links/{town}/{farm}"), None),
+    ] {
+        let (status, _) = send_json(&s.player, method, &path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+    }
+    let here = "http://127.0.0.1:8047";
+    for (path, body) in [
+        (format!("/campaigns/{c}/news/places"), "name=X".to_string()),
+        (
+            format!("/campaigns/{c}/news/places/{town}"),
+            "name=X".to_string(),
+        ),
+        (
+            format!("/campaigns/{c}/news/places/{farm}/delete"),
+            String::new(),
+        ),
+        (
+            format!("/campaigns/{c}/news/places/{town}/connections"),
+            format!("other={farm}&delay_months=3"),
+        ),
+        (
+            format!("/campaigns/{c}/news/places/{town}/connections/{farm}/delete"),
+            String::new(),
+        ),
+    ] {
+        let request = Request::post(&path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::HOST, "127.0.0.1:8047")
+            .header(header::ORIGIN, here)
+            .body(Body::from(body))
+            .unwrap();
+        let (status, _) = send(&s.player, request).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
+    let (_, body) = get(&s.gm, &news).await;
+    let world = json_of(&body);
+    assert_eq!(world["places"].as_array().unwrap().len(), 3);
+    assert_eq!(world["places"][0]["name"], "Town");
+    assert_eq!(world["links"][0]["delay_months"], 1);
 }

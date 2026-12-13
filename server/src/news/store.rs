@@ -31,7 +31,8 @@ pub fn create_place(
     })
 }
 
-/// In the GM's order (the order they were added in).
+/// As a tree: top-level places in the GM's order (the order they were added
+/// in), each followed by its sub-areas.
 pub fn list_places(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Place>> {
     let mut stmt = conn.prepare(
         "SELECT id, parent_id, name, attributes FROM news_places
@@ -45,7 +46,35 @@ pub fn list_places(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Pl
             attributes: row.get(3)?,
         })
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    Ok(super::tree_order(rows.collect::<Result<_, _>>()?))
+}
+
+/// Renames a place, moves it under another one (or to the top) and changes
+/// its attributes. Fails with a foreign-key error if `parent` is not in the
+/// campaign; does not check for cycles.
+pub fn update_place(conn: &Connection, campaign: CampaignId, place: &Place) -> RepoResult<()> {
+    let changed = conn.execute(
+        "UPDATE news_places SET parent_id = ?3, name = ?4, attributes = ?5
+         WHERE campaign_id = ?1 AND id = ?2",
+        params![
+            campaign.0,
+            place.id.0,
+            place.parent.map(|p| p.0),
+            place.name,
+            place.attributes
+        ],
+    )?;
+    found(changed)
+}
+
+/// Deletes a place with its events, connections, traveller stops and
+/// stations. Fails with a foreign-key error while it has sub-areas.
+pub fn delete_place(conn: &Connection, campaign: CampaignId, id: PlaceId) -> RepoResult<()> {
+    let changed = conn.execute(
+        "DELETE FROM news_places WHERE campaign_id = ?1 AND id = ?2",
+        params![campaign.0, id.0],
+    )?;
+    found(changed)
 }
 
 /// A place of the campaign by name, ignoring case.
@@ -103,27 +132,48 @@ pub fn delete_event(conn: &Connection, campaign: CampaignId, id: EventId) -> Rep
     found(changed)
 }
 
-/// Adds the link or changes its delay. Order of `a` and `b` does not matter.
-pub fn set_link(
+/// Adds the link or replaces its delay and distance. Order of `a` and `b`
+/// does not matter; the stored link has `a < b`.
+pub fn set_link(conn: &Connection, campaign: CampaignId, link: &Link) -> RepoResult<Link> {
+    let (a, b) = if link.a <= link.b {
+        (link.a, link.b)
+    } else {
+        (link.b, link.a)
+    };
+    conn.execute(
+        "INSERT INTO news_links (campaign_id, place_a, place_b, delay_months, km, travel_days)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (place_a, place_b) DO UPDATE SET delay_months = excluded.delay_months,
+             km = excluded.km, travel_days = excluded.travel_days",
+        params![
+            campaign.0,
+            a.0,
+            b.0,
+            link.delay_months,
+            link.km,
+            link.travel_days
+        ],
+    )?;
+    Ok(Link { a, b, ..*link })
+}
+
+pub fn delete_link(
     conn: &Connection,
     campaign: CampaignId,
     a: PlaceId,
     b: PlaceId,
-    delay_months: u32,
-) -> RepoResult<Link> {
+) -> RepoResult<()> {
     let (a, b) = if a <= b { (a, b) } else { (b, a) };
-    conn.execute(
-        "INSERT INTO news_links (campaign_id, place_a, place_b, delay_months)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (place_a, place_b) DO UPDATE SET delay_months = excluded.delay_months",
-        params![campaign.0, a.0, b.0, delay_months],
+    let changed = conn.execute(
+        "DELETE FROM news_links WHERE campaign_id = ?1 AND place_a = ?2 AND place_b = ?3",
+        params![campaign.0, a.0, b.0],
     )?;
-    Ok(Link { a, b, delay_months })
+    found(changed)
 }
 
 pub fn list_links(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Link>> {
     let mut stmt = conn.prepare(
-        "SELECT place_a, place_b, delay_months FROM news_links
+        "SELECT place_a, place_b, delay_months, km, travel_days FROM news_links
          WHERE campaign_id = ?1 ORDER BY place_a, place_b",
     )?;
     let rows = stmt.query_map([campaign.0], |row| {
@@ -131,6 +181,8 @@ pub fn list_links(conn: &Connection, campaign: CampaignId) -> RepoResult<Vec<Lin
             a: PlaceId(row.get(0)?),
             b: PlaceId(row.get(1)?),
             delay_months: row.get(2)?,
+            km: row.get(3)?,
+            travel_days: row.get(4)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -447,20 +499,18 @@ mod tests {
         let city = create_place(&conn, campaign, None, "City", "trade").unwrap();
         let near = create_place(&conn, campaign, Some(city.id), "Near", "").unwrap();
         let event = create_event(&conn, campaign, near.id, month("2001-08"), "Rain").unwrap();
-        set_link(&conn, campaign, near.id, city.id, 0).unwrap();
-        set_link(&conn, campaign, city.id, near.id, 2).unwrap();
+        set_link(&conn, campaign, &Link::new(near.id, city.id, 0)).unwrap();
+        let far = Link {
+            km: Some(40),
+            travel_days: Some(2),
+            ..Link::new(city.id, near.id, 2)
+        };
+        set_link(&conn, campaign, &far).unwrap();
 
         let world = load_world(&conn, campaign).unwrap();
         assert_eq!(world.places, vec![city.clone(), near.clone()]);
         assert_eq!(world.events, vec![event.clone()]);
-        assert_eq!(
-            world.links,
-            vec![Link {
-                a: city.id,
-                b: near.id,
-                delay_months: 2
-            }]
-        );
+        assert_eq!(world.links, vec![far]);
         assert_eq!(
             find_place(&conn, campaign, " near ").unwrap(),
             Some(near.clone())
@@ -475,12 +525,84 @@ mod tests {
     }
 
     #[test]
+    fn places_are_edited_and_deleted_with_what_points_at_them() {
+        let (conn, campaign, other) = setup();
+        let a = create_place(&conn, campaign, None, "A", "").unwrap();
+        let b = create_place(&conn, campaign, None, "B", "").unwrap();
+        let sub = create_place(&conn, campaign, Some(a.id), "Sub", "").unwrap();
+        let elsewhere = create_place(&conn, other, None, "Elsewhere", "").unwrap();
+        create_event(&conn, campaign, b.id, month("2001-01"), "x").unwrap();
+        set_link(&conn, campaign, &Link::new(a.id, b.id, 1)).unwrap();
+        let train = carrier_named(&conn, campaign, "T").unwrap();
+        add_stops(
+            &conn,
+            campaign,
+            train,
+            &[StopTimes::new(b.id, Day(0), Day(1))],
+        )
+        .unwrap();
+
+        // Sub moves under B and is renamed: it now follows B.
+        let moved = Place {
+            parent: Some(b.id),
+            name: "Outskirts".to_string(),
+            attributes: "farms".to_string(),
+            ..sub.clone()
+        };
+        update_place(&conn, campaign, &moved).unwrap();
+        assert_eq!(
+            list_places(&conn, campaign).unwrap(),
+            vec![a.clone(), b.clone(), moved]
+        );
+        let into_other = Place {
+            parent: Some(elsewhere.id),
+            ..sub.clone()
+        };
+        assert!(update_place(&conn, campaign, &into_other).is_err());
+        assert!(matches!(
+            update_place(&conn, other, &sub),
+            Err(RepoError::NotFound)
+        ));
+
+        // B still has a sub-area.
+        assert!(delete_place(&conn, campaign, b.id).is_err());
+        delete_place(&conn, campaign, sub.id).unwrap();
+        delete_place(&conn, campaign, b.id).unwrap();
+        let world = load_world(&conn, campaign).unwrap();
+        assert_eq!(world.places, vec![a]);
+        assert!(world.events.is_empty() && world.links.is_empty());
+        assert!(world.carriers[0].stops.is_empty());
+        assert!(matches!(
+            delete_place(&conn, campaign, b.id),
+            Err(RepoError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn links_are_deleted_either_way_round() {
+        let (conn, campaign, other) = setup();
+        let a = create_place(&conn, campaign, None, "A", "").unwrap();
+        let b = create_place(&conn, campaign, None, "B", "").unwrap();
+        set_link(&conn, campaign, &Link::new(b.id, a.id, 0)).unwrap();
+        assert!(matches!(
+            delete_link(&conn, other, a.id, b.id),
+            Err(RepoError::NotFound)
+        ));
+        delete_link(&conn, campaign, b.id, a.id).unwrap();
+        assert!(list_links(&conn, campaign).unwrap().is_empty());
+        assert!(matches!(
+            delete_link(&conn, campaign, a.id, b.id),
+            Err(RepoError::NotFound)
+        ));
+    }
+
+    #[test]
     fn nothing_points_into_another_campaign() {
         let (conn, one, two) = setup();
         let here = create_place(&conn, one, None, "Here", "").unwrap();
         let there = create_place(&conn, two, None, "There", "").unwrap();
         assert!(create_event(&conn, one, there.id, month("2001-01"), "x").is_err());
-        assert!(set_link(&conn, one, here.id, there.id, 0).is_err());
+        assert!(set_link(&conn, one, &Link::new(here.id, there.id, 0)).is_err());
         assert!(create_place(&conn, one, Some(there.id), "Sub", "").is_err());
         let carrier = carrier_named(&conn, one, "Train").unwrap();
         let there_stop = StopTimes::new(there.id, Day(0), Day(1));
@@ -591,7 +713,7 @@ mod tests {
         let line = create_line(&conn, campaign, "Line", 150, &stations).unwrap();
         assert_eq!(find_line(&conn, campaign, "line").unwrap(), Some(line));
         create_event(&conn, campaign, sub.id, month("2001-01"), "x").unwrap();
-        set_link(&conn, campaign, a.id, sub.id, 0).unwrap();
+        set_link(&conn, campaign, &Link::new(a.id, sub.id, 0)).unwrap();
         let train = carrier_named(&conn, campaign, "T").unwrap();
         add_stops(
             &conn,

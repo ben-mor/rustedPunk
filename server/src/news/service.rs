@@ -189,16 +189,10 @@ pub fn event_spread(
     Ok(list)
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct LinkRequest {
-    pub a: PlaceId,
-    pub b: PlaceId,
-    #[serde(default)]
-    pub delay_months: u32,
-}
-
-/// Adds a link between two places or changes its delay.
-pub fn set_link(conn: &Connection, actor: &Actor, link: &LinkRequest) -> ServiceResult<Link> {
+/// Adds a connection between two places or replaces its delay and
+/// distance (`{a, b, delay_months, km, travel_days}`; all but `a` and `b`
+/// may be left out).
+pub fn set_link(conn: &Connection, actor: &Actor, link: &Link) -> ServiceResult<Link> {
     let world = world(conn, actor)?;
     if world.place(link.a).is_none() || world.place(link.b).is_none() {
         return Err(ServiceError::NotFound);
@@ -208,13 +202,187 @@ pub fn set_link(conn: &Connection, actor: &Actor, link: &LinkRequest) -> Service
             "a place cannot link to itself".to_string(),
         ));
     }
-    Ok(store::set_link(
-        conn,
+    Ok(store::set_link(conn, actor.campaign, link)?)
+}
+
+/// Removes the connection between two places: news no longer pass there.
+pub fn delete_link(conn: &Connection, actor: &Actor, a: PlaceId, b: PlaceId) -> ServiceResult<()> {
+    allowed(actor)?;
+    Ok(store::delete_link(conn, actor.campaign, a, b)?)
+}
+
+// Places (#35 follow-up): the GM adds, renames, moves and deletes them.
+
+/// `{name, parent, attributes}`: a new place; `parent` (a sub-area's place)
+/// and `attributes` may be left out.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct NewPlace {
+    pub name: String,
+    #[serde(default)]
+    pub parent: Option<PlaceId>,
+    #[serde(default)]
+    pub attributes: String,
+}
+
+/// A change to a place: what is left out stays. `parent: null` moves the
+/// place to the top level.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct PlaceChange {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub parent: Option<Option<PlaceId>>,
+    #[serde(default)]
+    pub attributes: Option<String>,
+}
+
+/// Tells a field that is `null` (`Some(None)`) from one left out (`None`).
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
+fn place_name(name: &str) -> ServiceResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ServiceError::BadRequest("name is empty".to_string()));
+    }
+    Ok(name.to_string())
+}
+
+fn check_parent(world: &World, parent: Option<PlaceId>) -> ServiceResult<()> {
+    match parent {
+        Some(id) if world.place(id).is_none() => {
+            Err(ServiceError::BadRequest(format!("no place {id}")))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Adds a place. A sub-area gets a connection to its place with delay 0,
+/// as the import does; the GM may change or remove it.
+pub fn create_place(conn: &Connection, actor: &Actor, new: &NewPlace) -> ServiceResult<Place> {
+    let world = world(conn, actor)?;
+    let name = place_name(&new.name)?;
+    check_parent(&world, new.parent)?;
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(crate::repo::RepoError::from)?;
+    let place = store::create_place(
+        &tx,
         actor.campaign,
-        link.a,
-        link.b,
-        link.delay_months,
-    )?)
+        new.parent,
+        &name,
+        new.attributes.trim(),
+    )?;
+    if let Some(parent) = new.parent {
+        store::set_link(&tx, actor.campaign, &Link::new(parent, place.id, 0))?;
+    }
+    tx.commit().map_err(crate::repo::RepoError::from)?;
+    Ok(place)
+}
+
+/// Renames a place, moves it (under another place or to the top) or changes
+/// its attributes. Its connections stay as they are.
+pub fn update_place(
+    conn: &Connection,
+    actor: &Actor,
+    id: PlaceId,
+    change: &PlaceChange,
+) -> ServiceResult<Place> {
+    let world = world(conn, actor)?;
+    let mut place = world.place(id).cloned().ok_or(ServiceError::NotFound)?;
+    if let Some(name) = &change.name {
+        place.name = place_name(name)?;
+    }
+    if let Some(attributes) = &change.attributes {
+        place.attributes = attributes.trim().to_string();
+    }
+    if let Some(parent) = change.parent {
+        check_parent(&world, parent)?;
+        if parent.is_some_and(|p| world.is_within(p, id)) {
+            return Err(ServiceError::BadRequest(format!(
+                "{:?} cannot lie inside itself or one of its sub-areas",
+                place.name
+            )));
+        }
+        place.parent = parent;
+    }
+    store::update_place(conn, actor.campaign, &place)?;
+    Ok(place)
+}
+
+/// What deleting a place takes with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct PlaceUse {
+    pub sub_areas: usize,
+    pub events: usize,
+    pub links: usize,
+    pub stops: usize,
+}
+
+pub fn place_use(world: &World, id: PlaceId) -> PlaceUse {
+    PlaceUse {
+        sub_areas: world.places.iter().filter(|p| p.parent == Some(id)).count(),
+        events: world.events.iter().filter(|e| e.place == id).count(),
+        links: world
+            .links
+            .iter()
+            .filter(|l| l.other_end(id).is_some())
+            .count(),
+        stops: world
+            .carriers
+            .iter()
+            .flat_map(|c| &c.stops)
+            .filter(|s| s.place == id)
+            .count(),
+    }
+}
+
+/// Deletes a place with its events, connections and the travellers' stops
+/// there. Refused while it has sub-areas: delete or move those first.
+pub fn delete_place(conn: &Connection, actor: &Actor, id: PlaceId) -> ServiceResult<()> {
+    let world = world(conn, actor)?;
+    let place = world.place(id).ok_or(ServiceError::NotFound)?;
+    let sub_areas = place_use(&world, id).sub_areas;
+    if sub_areas > 0 {
+        return Err(ServiceError::BadRequest(format!(
+            "{:?} has {sub_areas} sub-areas; delete or move them first",
+            place.name
+        )));
+    }
+    Ok(store::delete_place(conn, actor.campaign, id)?)
+}
+
+/// A place given on the command line: by name (ignoring case), or by its
+/// number if no place has that name. A name several places share is refused.
+pub fn find_place(conn: &Connection, actor: &Actor, text: &str) -> ServiceResult<Place> {
+    let world = world(conn, actor)?;
+    let text = text.trim();
+    let named: Vec<&Place> = world
+        .places
+        .iter()
+        .filter(|p| p.name.eq_ignore_ascii_case(text))
+        .collect();
+    match named.as_slice() {
+        [one] => return Ok((*one).clone()),
+        [] => {}
+        several => {
+            let ids: Vec<String> = several.iter().map(|p| p.id.to_string()).collect();
+            return Err(ServiceError::BadRequest(format!(
+                "several places are named {text:?} (numbers {}); give the number",
+                ids.join(", ")
+            )));
+        }
+    }
+    text.parse()
+        .ok()
+        .and_then(|n| world.place(PlaceId(n)))
+        .cloned()
+        .ok_or_else(|| ServiceError::BadRequest(format!("no place {text:?}")))
 }
 
 /// A train run along a line: from one station to another, arriving at the
@@ -419,9 +587,7 @@ pub fn add_stop_by_name(
     arrive: Day,
     depart: Option<Day>,
 ) -> ServiceResult<(Carrier, Stop)> {
-    allowed(actor)?;
-    let place = store::find_place(conn, actor.campaign, place)?
-        .ok_or_else(|| ServiceError::BadRequest(format!("no place {place:?}")))?;
+    let place = find_place(conn, actor, place)?;
     let times = StopTimes {
         place: place.id,
         arrive,
@@ -594,20 +760,12 @@ mod tests {
             add_event(&s.conn, &s.gm, &nowhere),
             Err(ServiceError::NotFound)
         ));
-        let self_link = LinkRequest {
-            a: s.b,
-            b: s.b,
-            delay_months: 1,
-        };
+        let self_link = Link::new(s.b, s.b, 1);
         assert!(matches!(
             set_link(&s.conn, &s.gm, &self_link),
             Err(ServiceError::BadRequest(_))
         ));
-        let link = LinkRequest {
-            a: s.c,
-            b: s.a,
-            delay_months: 1,
-        };
+        let link = Link::new(s.c, s.a, 1);
         assert_eq!(set_link(&s.conn, &s.gm, &link).unwrap().a, s.a);
         let run = TrainRun {
             carrier: "T".to_string(),
@@ -825,5 +983,194 @@ mod tests {
         assert!(forbidden(delete_stop(&s.conn, p, stop.id)));
         assert!(forbidden(delete_traveller(&s.conn, p, carrier.id)));
         assert_eq!(travellers(&s.conn, &s.gm).unwrap()[0].stops.len(), 2);
+    }
+
+    #[test]
+    fn the_gm_adds_moves_and_deletes_places() {
+        let s = setup();
+        let new = |name: &str, parent| NewPlace {
+            name: name.to_string(),
+            parent,
+            attributes: " farms ".to_string(),
+        };
+        let outskirts = create_place(&s.conn, &s.gm, &new(" Outskirts ", Some(s.a))).unwrap();
+        assert_eq!(
+            (outskirts.name.as_str(), outskirts.attributes.as_str()),
+            ("Outskirts", "farms")
+        );
+        // A new sub-area hears its place's news at once.
+        let w = world(&s.conn, &s.gm).unwrap();
+        assert!(w.links.contains(&Link::new(s.a, outskirts.id, 0)));
+        assert_eq!(w.places[1].id, outskirts.id, "sub-areas follow their place");
+
+        let bad = |r: ServiceResult<Place>| matches!(r, Err(ServiceError::BadRequest(_)));
+        assert!(bad(create_place(&s.conn, &s.gm, &new(" ", None))));
+        assert!(bad(create_place(
+            &s.conn,
+            &s.gm,
+            &new("X", Some(PlaceId(999)))
+        )));
+
+        let rename = PlaceChange {
+            name: Some("Old town".to_string()),
+            ..PlaceChange::default()
+        };
+        let renamed = update_place(&s.conn, &s.gm, s.a, &rename).unwrap();
+        assert_eq!(
+            (renamed.name.as_str(), renamed.attributes.as_str()),
+            ("Old town", "")
+        );
+        // A place cannot move into itself or its own sub-area.
+        let into = |parent| PlaceChange {
+            parent: Some(Some(parent)),
+            ..PlaceChange::default()
+        };
+        assert!(bad(update_place(&s.conn, &s.gm, s.a, &into(outskirts.id))));
+        assert!(bad(update_place(&s.conn, &s.gm, s.a, &into(s.a))));
+        let moved = update_place(&s.conn, &s.gm, outskirts.id, &into(s.b)).unwrap();
+        assert_eq!(moved.parent, Some(s.b));
+        let top = PlaceChange {
+            parent: Some(None),
+            ..PlaceChange::default()
+        };
+        assert_eq!(
+            update_place(&s.conn, &s.gm, outskirts.id, &top)
+                .unwrap()
+                .parent,
+            None
+        );
+        assert!(matches!(
+            update_place(&s.conn, &s.gm, PlaceId(999), &rename),
+            Err(ServiceError::NotFound)
+        ));
+
+        // B gets a sub-area again: it cannot go until that is gone.
+        update_place(&s.conn, &s.gm, outskirts.id, &into(s.b)).unwrap();
+        add_event(
+            &s.conn,
+            &s.gm,
+            &NewEvent {
+                place: s.b,
+                month: month("2001-01"),
+                text: "x".to_string(),
+            },
+        )
+        .unwrap();
+        let used = place_use(&world(&s.conn, &s.gm).unwrap(), s.b);
+        assert_eq!((used.sub_areas, used.events), (1, 1));
+        assert!(matches!(
+            delete_place(&s.conn, &s.gm, s.b),
+            Err(ServiceError::BadRequest(_))
+        ));
+        delete_place(&s.conn, &s.gm, outskirts.id).unwrap();
+        delete_place(&s.conn, &s.gm, s.b).unwrap();
+        let w = world(&s.conn, &s.gm).unwrap();
+        assert!(w.place(s.b).is_none() && w.events.is_empty());
+        assert!(matches!(
+            delete_place(&s.conn, &s.gm, s.b),
+            Err(ServiceError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn connections_carry_a_distance_and_can_be_removed() {
+        let s = setup();
+        let road = Link {
+            km: Some(120),
+            travel_days: Some(4),
+            ..Link::new(s.b, s.a, 2)
+        };
+        let stored = set_link(&s.conn, &s.gm, &road).unwrap();
+        assert_eq!(
+            (stored.a, stored.km, stored.travel_days),
+            (s.a, Some(120), Some(4))
+        );
+        assert_eq!(world(&s.conn, &s.gm).unwrap().links, vec![stored]);
+        assert!(matches!(
+            set_link(&s.conn, &s.gm, &Link::new(s.a, PlaceId(999), 0)),
+            Err(ServiceError::NotFound)
+        ));
+
+        // Only connected places pass news on.
+        add_event(
+            &s.conn,
+            &s.gm,
+            &NewEvent {
+                place: s.a,
+                month: month("2001-01"),
+                text: "x".to_string(),
+            },
+        )
+        .unwrap();
+        let known_at_b = || {
+            place_news(&s.conn, &s.gm, s.b, month("2001-12"))
+                .unwrap()
+                .known
+                .len()
+        };
+        assert_eq!(known_at_b(), 1);
+        delete_link(&s.conn, &s.gm, s.b, s.a).unwrap();
+        assert_eq!(known_at_b(), 0);
+        assert!(matches!(
+            delete_link(&s.conn, &s.gm, s.a, s.b),
+            Err(ServiceError::NotFound)
+        ));
+        assert!(matches!(
+            delete_link(&s.conn, &s.player, s.a, s.b),
+            Err(ServiceError::Forbidden)
+        ));
+    }
+
+    #[test]
+    fn places_are_found_by_name_or_number() {
+        let s = setup();
+        assert_eq!(find_place(&s.conn, &s.gm, " b ").unwrap().id, s.b);
+        assert_eq!(
+            find_place(&s.conn, &s.gm, &s.c.to_string()).unwrap().id,
+            s.c
+        );
+        for parent in [s.a, s.b] {
+            let near = NewPlace {
+                name: "Near".to_string(),
+                parent: Some(parent),
+                attributes: String::new(),
+            };
+            create_place(&s.conn, &s.gm, &near).unwrap();
+        }
+        let err = find_place(&s.conn, &s.gm, "near").unwrap_err();
+        assert!(matches!(err, ServiceError::BadRequest(why) if why.contains("several")));
+        assert!(find_place(&s.conn, &s.gm, "999").is_err());
+        let forbidden = |r: ServiceResult<Place>| matches!(r, Err(ServiceError::Forbidden));
+        let p = &s.player;
+        assert!(forbidden(find_place(&s.conn, p, "A")));
+        assert!(forbidden(create_place(
+            &s.conn,
+            p,
+            &NewPlace {
+                name: "X".to_string(),
+                parent: None,
+                attributes: String::new()
+            }
+        )));
+        assert!(forbidden(update_place(
+            &s.conn,
+            p,
+            s.a,
+            &PlaceChange::default()
+        )));
+        assert!(matches!(
+            delete_place(&s.conn, p, s.a),
+            Err(ServiceError::Forbidden)
+        ));
+    }
+
+    #[test]
+    fn a_place_change_tells_null_from_left_out() {
+        let change: PlaceChange = serde_json::from_str(r#"{"name": "X"}"#).unwrap();
+        assert_eq!(change.parent, None);
+        let change: PlaceChange = serde_json::from_str(r#"{"parent": null}"#).unwrap();
+        assert_eq!(change.parent, Some(None));
+        let change: PlaceChange = serde_json::from_str(r#"{"parent": 3}"#).unwrap();
+        assert_eq!(change.parent, Some(Some(PlaceId(3))));
     }
 }

@@ -58,7 +58,7 @@ GM secrets.
 | Command | What it does |
 |---|---|
 | `rusted-punk-server` | Start the server in local mode |
-| `rusted-punk-server news import FILE [--replace]`, `news train ...`, `news travellers`, `news stop ...` | News tracker, see [news](news.md) |
+| `rusted-punk-server news import FILE [--replace]`, `news places`, `news place ...`, `news connect ...`, `news disconnect ...`, `news train ...`, `news travellers`, `news stop ...` | News tracker, see [news](news.md) |
 | `rusted-punk-server import FILE` | Read a character TOML (as written by `chargen --save` or `Character::save_to_file`) and add it as a `gm_only` NSC to the first campaign `gm` runs |
 
 ## Public API
@@ -216,7 +216,7 @@ that has reached `main`.**
 | `campaigns` | `id`, `name` |
 | `memberships` | `(user_id, campaign_id)` → `role` `gm` / `player` |
 | `objects` | everything a campaign holds, see below |
-| `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`), see [news](news.md) |
+| `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`), see [news](news.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
 character, `nsc`; both store a serialized engine `Character`), `owner_id`,
@@ -247,9 +247,9 @@ hidden facts and hidden objects never reach players) and
 - No login: local mode only, loopback only (#48). No config file yet; one
   comes with the login, which needs SMTP credentials.
 - Objects are read-only: no forms, no writes. They come in via `import` or
-  the repository. The news tracker has the first writes (events, links,
-  trains); its HTML form checks `Origin` against `Host` so other sites cannot
-  post to the local server.
+  the repository. The news tracker has the first writes (events, places,
+  connections, travellers); its HTML forms check `Origin` against `Host` so
+  other sites cannot post to the local server.
 - When a player's edit is written back, the hidden facts they never saw must
   be kept (merge, not replace). Whoever adds writes must handle this.
 - Hidden facts that point into arrays use indices (`/inventory/items/3/...`);

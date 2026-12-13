@@ -4,24 +4,40 @@
 {% block content %}
 <h1>News</h1>
 {% if places.is_empty() %}
-<p>No places yet. Import the news spreadsheet with
+<p>No places yet. Add them below, or import the news spreadsheet with
 <code>rusted-punk-server news import FILE.gnumeric</code>.</p>
 {% else %}
 <form method="get" action="/campaigns/{{ campaign.id.0 }}/news">
   <label>Month <input name="month" value="{{ month }}" placeholder="YYYY-MM" size="8"></label>
   <button>Show</button>
 </form>
-<p>What people know in {{ month }}; {{ event_count }} events in total.</p>
+<p>What people know in {{ month }}; {{ event_count }} events in total.
+News only pass between connected places; open a place to edit it and its
+connections.</p>
 <table>
-<tr><th>Place</th><th>Knows</th><th>Attributes</th></tr>
+<tr><th>Place</th><th>Knows</th><th>Connected to</th><th>Attributes</th></tr>
 {% for row in places %}
 <tr>
   <td style="padding-left: {{ row.depth * 2 }}em"><a href="/campaigns/{{ campaign.id.0 }}/news/places/{{ row.id }}?month={{ month }}">{{ row.name }}</a></td>
   <td>{{ row.known }}</td>
+  <td class="notes">{{ row.connected }}</td>
   <td class="notes">{{ row.attributes }}</td>
 </tr>
 {% endfor %}
 </table>
+{% endif %}
+<h2>Add a place</h2>
+<form method="post" action="/campaigns/{{ campaign.id.0 }}/news/places" hx-boost="false">
+  <label>Name <input name="name" required></label>
+  <label>Sub-area of <select name="parent">
+    <option value="">– (a place of its own)</option>
+    {% for p in place_options %}<option value="{{ p.id }}">{{ p.label }}</option>{% endfor %}
+  </select></label>
+  <label>Attributes <input name="attributes" size="40"></label>
+  <button>Add</button>
+</form>
+<p>A sub-area is connected to its place (delay 0); change that on its page.</p>
+{% if !places.is_empty() %}
 <h2>Travellers</h2>
 {% if carriers.is_empty() %}
 <p>None yet.</p>

@@ -24,7 +24,7 @@
 use super::gnumeric::Sheet;
 use super::store;
 use super::train::Station;
-use super::{Day, Month, PlaceId};
+use super::{Day, Link, Month, PlaceId};
 use crate::model::CampaignId;
 use crate::repo::RepoResult;
 use rusqlite::Connection;
@@ -285,7 +285,7 @@ pub fn apply(
         let parent = place.parent.map(|i| ids[i]);
         let created = store::create_place(&tx, campaign, parent, &place.name, &place.attributes)?;
         if let Some(parent) = parent {
-            store::set_link(&tx, campaign, parent, created.id, 0)?;
+            store::set_link(&tx, campaign, &Link::new(parent, created.id, 0))?;
             report.sub_areas += 1;
         } else {
             report.places += 1;

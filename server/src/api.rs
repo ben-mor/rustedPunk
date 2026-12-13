@@ -11,8 +11,11 @@
 //!   `GET` everything; `GET lines`; `GET places/{place}?month=YYYY-MM` (what
 //!   people there know, and carriers present); `POST events` `{place, month,
 //!   text}`; `DELETE events/{id}`; `GET events/{id}/spread`; `PUT links`
-//!   `{a, b, delay_months}`; `POST trains` `{carrier, line, from, to,
-//!   arrive}`.
+//!   `{a, b, delay_months, km, travel_days}`; `DELETE links/{a}/{b}`; `POST
+//!   trains` `{carrier, line, from, to, arrive}`.
+//! - Places and connections (#35 follow-up), same prefix: `POST places`
+//!   `{name, parent, attributes}`; `PATCH places/{id}` (any of those;
+//!   `parent: null` moves it to the top); `DELETE places/{id}`.
 //! - Travellers (#60), same prefix: `GET travellers`; `POST travellers`
 //!   `{name}`; `GET`, `PATCH` `{name}` and `DELETE travellers/{id}`; `POST
 //!   travellers/{id}/stops` `{place, arrive, depart}` (`depart` optional:
@@ -113,10 +116,6 @@ fn news_routes() -> Router<AppState> {
         .route("/api/campaigns/{campaign}/news", get(news_world))
         .route("/api/campaigns/{campaign}/news/lines", get(news_lines))
         .route(
-            "/api/campaigns/{campaign}/news/places/{place}",
-            get(news_place),
-        )
-        .route(
             "/api/campaigns/{campaign}/news/events",
             post(news_add_event),
         )
@@ -128,7 +127,21 @@ fn news_routes() -> Router<AppState> {
             "/api/campaigns/{campaign}/news/events/{event}/spread",
             get(news_spread),
         )
+        .route(
+            "/api/campaigns/{campaign}/news/places",
+            post(news_create_place),
+        )
+        .route(
+            "/api/campaigns/{campaign}/news/places/{place}",
+            get(news_place)
+                .patch(news_update_place)
+                .delete(news_delete_place),
+        )
         .route("/api/campaigns/{campaign}/news/links", put(news_set_link))
+        .route(
+            "/api/campaigns/{campaign}/news/links/{a}/{b}",
+            delete(news_delete_link),
+        )
         .route(
             "/api/campaigns/{campaign}/news/trains",
             post(news_add_train),
@@ -234,11 +247,52 @@ async fn news_spread(
 async fn news_set_link(
     State(state): State<AppState>,
     Path(campaign): Path<CampaignId>,
-    Json(link): Json<news_service::LinkRequest>,
+    Json(link): Json<news::Link>,
 ) -> ApiResult<news::Link> {
     as_actor(&state, campaign, |conn, actor| {
         news_service::set_link(conn, actor, &link)
     })
+}
+
+async fn news_delete_link(
+    State(state): State<AppState>,
+    Path((campaign, a, b)): Path<(CampaignId, news::PlaceId, news::PlaceId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        news_service::delete_link(conn, actor, a, b)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn news_create_place(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    Json(new): Json<news_service::NewPlace>,
+) -> Result<(StatusCode, Json<news::Place>), ApiError> {
+    let place = as_actor(&state, campaign, |conn, actor| {
+        news_service::create_place(conn, actor, &new)
+    })?;
+    Ok((StatusCode::CREATED, place))
+}
+
+async fn news_update_place(
+    State(state): State<AppState>,
+    Path((campaign, place)): Path<(CampaignId, news::PlaceId)>,
+    Json(change): Json<news_service::PlaceChange>,
+) -> ApiResult<news::Place> {
+    as_actor(&state, campaign, |conn, actor| {
+        news_service::update_place(conn, actor, place, &change)
+    })
+}
+
+async fn news_delete_place(
+    State(state): State<AppState>,
+    Path((campaign, place)): Path<(CampaignId, news::PlaceId)>,
+) -> Result<StatusCode, ApiError> {
+    let Json(()) = as_actor(&state, campaign, |conn, actor| {
+        news_service::delete_place(conn, actor, place)
+    })?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn news_add_train(

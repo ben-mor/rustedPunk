@@ -1,5 +1,6 @@
 use rusted_punk::Character;
 use rusted_punk_server::{db, local, news, serve, service, AppState, Config};
+use std::collections::HashMap;
 use std::process::ExitCode;
 use tokio::net::TcpListener;
 
@@ -17,7 +18,20 @@ const USAGE: &str = "usage: rusted-punk-server            start the server (loca
        rusted-punk-server news stop edit STOP PLACE ARRIVE [DEPART]
        rusted-punk-server news stop delete STOP
                                        change or remove a stop (STOP: its number
-                                       from `news travellers`)";
+                                       from `news travellers`)
+       rusted-punk-server news places  list the places with their numbers and
+                                       connections
+       rusted-punk-server news place add NAME [--in PLACE] [--attributes TEXT]
+       rusted-punk-server news place edit PLACE [--name NAME] [--in PLACE | --top]
+                                       [--attributes TEXT]
+       rusted-punk-server news place delete PLACE
+                                       add, change or remove a place (PLACE: its
+                                       name or number; --in makes a sub-area)
+       rusted-punk-server news connect PLACE PLACE [--delay MONTHS] [--km KM]
+                                       [--days DAYS]
+                                       connect two places or change the connection
+                                       (what is not given stays as it was)
+       rusted-punk-server news disconnect PLACE PLACE";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -56,6 +70,14 @@ async fn main() -> ExitCode {
                 }
             }
         }
+        [news, command] if news == "news" && command == "places" => news_places(),
+        [news, place, verb, rest @ ..] if news == "news" && place == "place" => {
+            news_place(verb, rest)
+        }
+        [news, command, a, b, rest @ ..] if news == "news" && command == "connect" => {
+            news_connect(a, b, rest)
+        }
+        [news, command, a, b] if news == "news" && command == "disconnect" => news_disconnect(a, b),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -249,8 +271,7 @@ fn news_stop_edit(stop: &str, place: &str, arrive: &str, depart: Option<&String>
     let stop = news::StopId(stop.parse()?);
     let (arrive, depart) = (arrive.parse()?, parse_depart(depart)?);
     let (conn, actor) = local_gm_actor()?;
-    let place = news::store::find_place(&conn, actor.campaign, place)?
-        .ok_or_else(|| format!("no place {place:?}"))?;
+    let place = news::service::find_place(&conn, &actor, place)?;
     let times = news::StopTimes {
         place: place.id,
         arrive,
@@ -274,6 +295,180 @@ fn news_stop_delete(stop: &str) -> CommandResult {
     if let Some(carrier) = world.carrier(traveller) {
         print_traveller(carrier, &world);
     }
+    Ok(())
+}
+
+/// Splits `--name value` options (and the `flags`, which take no value)
+/// from the other arguments. Unknown options are refused.
+fn options<'a>(
+    args: &'a [String],
+    known: &[&str],
+    flags: &[&str],
+) -> Result<(Vec<&'a str>, HashMap<&'a str, &'a str>), String> {
+    let mut plain = Vec::new();
+    let mut found = HashMap::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let arg = arg.as_str();
+        if flags.contains(&arg) {
+            found.insert(arg, "");
+        } else if known.contains(&arg) {
+            let value = rest.next().ok_or(format!("{arg} needs a value"))?;
+            found.insert(arg, value.as_str());
+        } else if arg.starts_with("--") {
+            return Err(format!("unknown option {arg}\n{USAGE}"));
+        } else {
+            plain.push(arg);
+        }
+    }
+    Ok((plain, found))
+}
+
+fn news_places() -> CommandResult {
+    let (conn, actor) = local_gm_actor()?;
+    let world = news::service::world(&conn, &actor)?;
+    if world.places.is_empty() {
+        println!("no places yet; add one with `news place add` or `news import`");
+    }
+    for place in &world.places {
+        let mut depth = 0;
+        let mut parent = place.parent;
+        while let Some(id) = parent.filter(|_| depth < world.places.len()) {
+            depth += 1;
+            parent = world.place(id).and_then(|p| p.parent);
+        }
+        let attributes = if place.attributes.is_empty() {
+            String::new()
+        } else {
+            format!("  ({})", place.attributes)
+        };
+        println!(
+            "{:>4}  {}{}{attributes}",
+            place.id,
+            "  ".repeat(depth),
+            place.name
+        );
+        for link in &world.links {
+            if let Some(other) = link.other_end(place.id) {
+                println!(
+                    "        {}-> {}",
+                    "  ".repeat(depth),
+                    describe_link(link, world.place_name(other))
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn describe_link(link: &news::Link, other: &str) -> String {
+    let months = if link.delay_months == 1 {
+        "month"
+    } else {
+        "months"
+    };
+    let mut text = format!("{other}: news after {} {months}", link.delay_months);
+    if let Some(km) = link.km {
+        text.push_str(&format!(", {km} km"));
+    }
+    if let Some(days) = link.travel_days {
+        text.push_str(&format!(", {days} travel days"));
+    }
+    text
+}
+
+fn news_place(verb: &str, args: &[String]) -> CommandResult {
+    let (plain, opts) = options(args, &["--in", "--attributes", "--name"], &["--top"])?;
+    let (conn, actor) = local_gm_actor()?;
+    let find = |text: &str| news::service::find_place(&conn, &actor, text);
+    let parent = match (opts.get("--in"), opts.contains_key("--top")) {
+        (Some(_), true) => return Err("give --in or --top, not both".into()),
+        (Some(text), false) => Some(Some(find(text)?.id)),
+        (None, true) => Some(None),
+        (None, false) => None,
+    };
+    let attributes = opts.get("--attributes").map(|a| a.to_string());
+    match (verb, plain.as_slice()) {
+        ("add", [name]) if !opts.contains_key("--name") && !opts.contains_key("--top") => {
+            let new = news::service::NewPlace {
+                name: name.to_string(),
+                parent: parent.flatten(),
+                attributes: attributes.unwrap_or_default(),
+            };
+            let place = news::service::create_place(&conn, &actor, &new)?;
+            println!("added place {} {:?}", place.id, place.name);
+        }
+        ("edit", [place]) => {
+            let id = find(place)?.id;
+            let change = news::service::PlaceChange {
+                name: opts.get("--name").map(|n| n.to_string()),
+                parent,
+                attributes,
+            };
+            let place = news::service::update_place(&conn, &actor, id, &change)?;
+            println!("place {} is now {:?}", place.id, place.name);
+        }
+        ("delete", [place]) if opts.is_empty() => {
+            let place = find(place)?;
+            let used = news::service::place_use(&news::service::world(&conn, &actor)?, place.id);
+            news::service::delete_place(&conn, &actor, place.id)?;
+            println!(
+                "deleted {:?} with {} events, {} connections and {} traveller stops",
+                place.name, used.events, used.links, used.stops
+            );
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+fn news_connect(a: &str, b: &str, args: &[String]) -> CommandResult {
+    let (plain, opts) = options(args, &["--delay", "--km", "--days"], &[])?;
+    if !plain.is_empty() {
+        return Err(USAGE.into());
+    }
+    let (conn, actor) = local_gm_actor()?;
+    let a = news::service::find_place(&conn, &actor, a)?;
+    let b = news::service::find_place(&conn, &actor, b)?;
+    let world = news::service::world(&conn, &actor)?;
+    let mut link = world
+        .links
+        .iter()
+        .find(|l| l.other_end(a.id) == Some(b.id))
+        .copied()
+        .unwrap_or_else(|| news::Link::new(a.id, b.id, 0));
+    let number = |name: &str| -> Result<Option<u32>, String> {
+        opts.get(name)
+            .map(|v| {
+                v.parse()
+                    .map_err(|_| format!("{name} needs a whole number"))
+            })
+            .transpose()
+    };
+    if let Some(delay) = number("--delay")? {
+        link.delay_months = delay;
+    }
+    if let Some(km) = number("--km")? {
+        link.km = Some(km);
+    }
+    if let Some(days) = number("--days")? {
+        link.travel_days = Some(days);
+    }
+    let link = news::service::set_link(&conn, &actor, &link)?;
+    println!(
+        "{} {}",
+        a.name,
+        describe_link(&link, &format!("-> {}", b.name))
+    );
+    Ok(())
+}
+
+fn news_disconnect(a: &str, b: &str) -> CommandResult {
+    let (conn, actor) = local_gm_actor()?;
+    let a = news::service::find_place(&conn, &actor, a)?;
+    let b = news::service::find_place(&conn, &actor, b)?;
+    news::service::delete_link(&conn, &actor, a.id, b.id)?;
+    println!("{} and {} are no longer connected", a.name, b.name);
     Ok(())
 }
 

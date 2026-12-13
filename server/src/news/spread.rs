@@ -70,11 +70,7 @@ pub fn spread(world: &World, origin: PlaceId, month: Month) -> HashMap<PlaceId, 
 fn onward(world: &World, place: PlaceId, since: Month) -> Vec<(PlaceId, Month, Via)> {
     let mut out = Vec::new();
     for link in &world.links {
-        let other = if link.a == place {
-            link.b
-        } else if link.b == place {
-            link.a
-        } else {
+        let Some(other) = link.other_end(place) else {
             continue;
         };
         out.push((
@@ -245,7 +241,7 @@ mod tests {
     }
 
     fn link(a: PlaceId, b: PlaceId, delay_months: u32) -> Link {
-        Link { a, b, delay_months }
+        Link::new(a, b, delay_months)
     }
 
     fn since(world: &World, origin: PlaceId, m: u32) -> Vec<(PlaceId, Month)> {

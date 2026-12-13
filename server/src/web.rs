@@ -11,6 +11,12 @@
 //!   people there know, and which carriers are there with what news.
 //! - `POST /campaigns/{campaign}/news/places/{place}/events` (form `month`,
 //!   `text`): adds an event there, then back to the place.
+//! - Places and connections (#35 follow-up), form posts: `.../news/places`
+//!   (`name`, `parent`, `attributes`; create), `.../news/places/{id}` (same
+//!   fields, edit), `.../news/places/{id}/delete`,
+//!   `.../news/places/{id}/connections` (`other`, `delay_months`, `km`,
+//!   `travel_days`; add or change) and
+//!   `.../news/places/{id}/connections/{other}/delete`.
 //! - Travellers (#60): `GET /campaigns/{campaign}/news/travellers/{id}` shows
 //!   its stops as forms. Form posts: `.../news/travellers` (`name`, create),
 //!   `.../news/travellers/{id}` (`name`, rename), `.../travellers/{id}/delete`,
@@ -42,9 +48,22 @@ pub fn routes() -> Router<AppState> {
         .route("/campaigns/{campaign}", get(campaign_page))
         .route("/campaigns/{campaign}/objects/{id}", get(object_page))
         .route("/campaigns/{campaign}/news", get(news_page))
+        .route("/campaigns/{campaign}/news/places", post(create_place))
         .route(
             "/campaigns/{campaign}/news/places/{place}",
-            get(news_place_page),
+            get(news_place_page).post(update_place),
+        )
+        .route(
+            "/campaigns/{campaign}/news/places/{place}/delete",
+            post(delete_place),
+        )
+        .route(
+            "/campaigns/{campaign}/news/places/{place}/connections",
+            post(set_connection),
+        )
+        .route(
+            "/campaigns/{campaign}/news/places/{place}/connections/{other}/delete",
+            post(delete_connection),
         )
         .route(
             "/campaigns/{campaign}/news/places/{place}/events",
@@ -353,6 +372,8 @@ struct NewsPage {
     event_count: usize,
     places: Vec<NewsPlaceRow>,
     carriers: Vec<NewsCarrierRow>,
+    /// For the parent of a new place.
+    place_options: Vec<PlaceOption>,
 }
 
 struct NewsPlaceRow {
@@ -361,6 +382,8 @@ struct NewsPlaceRow {
     name: String,
     attributes: String,
     known: usize,
+    /// The places it is connected to, by name.
+    connected: String,
 }
 
 struct NewsCarrierRow {
@@ -377,6 +400,41 @@ struct NewsPlacePage {
     news: news_service::PlaceNews,
     previous: Month,
     next: Month,
+    parent: Option<PlaceOption>,
+    sub_areas: Vec<PlaceOption>,
+    connections: Vec<ConnectionRow>,
+    /// Where it may move: every place but itself and its sub-areas.
+    parent_options: Vec<PlaceOption>,
+    /// What a new connection may lead to: places it is not connected to yet.
+    connect_options: Vec<PlaceOption>,
+    /// What deleting it takes along, for the confirmation.
+    delete_warning: String,
+    has_sub_areas: bool,
+}
+
+/// A connection of the place, with form values (empty: not known).
+struct ConnectionRow {
+    other: PlaceId,
+    name: String,
+    delay_months: u32,
+    km: String,
+    travel_days: String,
+}
+
+fn place_options(world: &news::World, keep: impl Fn(&news::Place) -> bool) -> Vec<PlaceOption> {
+    world
+        .places
+        .iter()
+        .filter(|p| keep(p))
+        .map(|p| PlaceOption {
+            id: p.id,
+            label: format!("{}{}", "· ".repeat(depth(world, p)), p.name),
+        })
+        .collect()
+}
+
+fn optional_number(n: Option<u32>) -> String {
+    n.map_or(String::new(), |n| n.to_string())
 }
 
 #[derive(Debug, Deserialize)]
@@ -414,6 +472,13 @@ async fn news_page(
                 name: p.name.clone(),
                 attributes: p.attributes.clone(),
                 known: counts.get(&p.id).copied().unwrap_or(0),
+                connected: world
+                    .links
+                    .iter()
+                    .filter_map(|l| l.other_end(p.id))
+                    .map(|other| world.place_name(other))
+                    .collect::<Vec<_>>()
+                    .join(", "),
             })
             .collect();
         let carriers = world
@@ -434,6 +499,7 @@ async fn news_page(
             campaign: service::campaign(conn, &actor)?,
             month,
             event_count: world.events.len(),
+            place_options: place_options(&world, |_| true),
             places,
             carriers,
         })
@@ -465,11 +531,51 @@ async fn news_place_page(
         let actor = service::actor(conn, user, campaign)?;
         let world = news_service::world(conn, &actor)?;
         let month = month_or_default(&param, &world)?;
+        let news = news_service::place_news_in(&world, place, month)?;
+        let option = |id: PlaceId| PlaceOption {
+            id,
+            label: world.place_name(id).to_string(),
+        };
+        let links: Vec<&news::Link> = world
+            .links
+            .iter()
+            .filter(|l| l.other_end(place).is_some())
+            .collect();
+        let connections = links
+            .iter()
+            .filter_map(|l| {
+                let other = l.other_end(place)?;
+                Some(ConnectionRow {
+                    other,
+                    name: world.place_name(other).to_string(),
+                    delay_months: l.delay_months,
+                    km: optional_number(l.km),
+                    travel_days: optional_number(l.travel_days),
+                })
+            })
+            .collect();
+        let connected = |p: &news::Place| links.iter().any(|l| l.other_end(place) == Some(p.id));
+        let used = news_service::place_use(&world, place);
         Ok(NewsPlacePage {
             campaign: service::campaign(conn, &actor)?,
-            news: news_service::place_news_in(&world, place, month)?,
             previous: Month(month.0 - 1),
             next: month.plus(1),
+            parent: news.place.parent.map(option),
+            sub_areas: world
+                .places
+                .iter()
+                .filter(|p| p.parent == Some(place))
+                .map(|p| option(p.id))
+                .collect(),
+            connections,
+            parent_options: place_options(&world, |p| !world.is_within(p.id, place)),
+            connect_options: place_options(&world, |p| p.id != place && !connected(p)),
+            delete_warning: format!(
+                "Delete {} with its {} events, {} connections and {} traveller stops?",
+                news.place.name, used.events, used.links, used.stops
+            ),
+            has_sub_areas: used.sub_areas > 0,
+            news,
         })
     })?;
     Ok(render(&page))
@@ -556,14 +662,7 @@ async fn traveller_page(
             .carrier(traveller)
             .cloned()
             .ok_or(ServiceError::NotFound)?;
-        let places = world
-            .places
-            .iter()
-            .map(|p| PlaceOption {
-                id: p.id,
-                label: format!("{}{}", "· ".repeat(depth(&world, p)), p.name),
-            })
-            .collect();
+        let places = place_options(&world, |_| true);
         Ok(TravellerPage {
             campaign: service::campaign(conn, &actor)?,
             next_arrive: traveller
@@ -703,5 +802,141 @@ async fn delete_stop(
         let traveller = news_service::traveller_of_stop(conn, actor, stop)?;
         news_service::delete_stop(conn, actor, stop)?;
         Ok(traveller_url(campaign, traveller))
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaceForm {
+    name: String,
+    /// A place id, or empty for a top-level place.
+    #[serde(default)]
+    parent: String,
+    #[serde(default)]
+    attributes: String,
+}
+
+impl PlaceForm {
+    fn parent(&self) -> ServiceResult<Option<PlaceId>> {
+        match self.parent.trim() {
+            "" => Ok(None),
+            text => text
+                .parse()
+                .map(|id| Some(PlaceId(id)))
+                .map_err(|_| ServiceError::BadRequest(format!("no place {text:?}"))),
+        }
+    }
+}
+
+fn place_url(campaign: CampaignId, place: PlaceId) -> String {
+    format!("/campaigns/{}/news/places/{place}", campaign.0)
+}
+
+async fn create_place(
+    State(state): State<AppState>,
+    Path(campaign): Path<CampaignId>,
+    headers: HeaderMap,
+    Form(form): Form<PlaceForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let new = news_service::NewPlace {
+            parent: form.parent()?,
+            name: form.name,
+            attributes: form.attributes,
+        };
+        let place = news_service::create_place(conn, actor, &new)?;
+        Ok(place_url(campaign, place.id))
+    })
+}
+
+async fn update_place(
+    State(state): State<AppState>,
+    Path((campaign, place)): Path<(CampaignId, PlaceId)>,
+    headers: HeaderMap,
+    Form(form): Form<PlaceForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let change = news_service::PlaceChange {
+            parent: Some(form.parent()?),
+            name: Some(form.name),
+            attributes: Some(form.attributes),
+        };
+        news_service::update_place(conn, actor, place, &change)?;
+        Ok(place_url(campaign, place))
+    })
+}
+
+async fn delete_place(
+    State(state): State<AppState>,
+    Path((campaign, place)): Path<(CampaignId, PlaceId)>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        news_service::delete_place(conn, actor, place)?;
+        Ok(format!("/campaigns/{}/news", campaign.0))
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct ConnectionForm {
+    other: String,
+    #[serde(default)]
+    delay_months: String,
+    #[serde(default)]
+    km: String,
+    #[serde(default)]
+    travel_days: String,
+}
+
+impl ConnectionForm {
+    fn link(&self, place: PlaceId) -> ServiceResult<news::Link> {
+        let number = |what: &str, text: &str| -> ServiceResult<Option<u32>> {
+            match text.trim() {
+                "" => Ok(None),
+                text => text.parse().map(Some).map_err(|_| {
+                    ServiceError::BadRequest(format!("{what} must be a whole number, not {text:?}"))
+                }),
+            }
+        };
+        let other = self
+            .other
+            .trim()
+            .parse()
+            .map_err(|_| ServiceError::BadRequest("choose a place".to_string()))?;
+        Ok(news::Link {
+            a: place,
+            b: PlaceId(other),
+            delay_months: number("delay", &self.delay_months)?.unwrap_or(0),
+            km: number("km", &self.km)?,
+            travel_days: number("travel days", &self.travel_days)?,
+        })
+    }
+}
+
+async fn set_connection(
+    State(state): State<AppState>,
+    Path((campaign, place)): Path<(CampaignId, PlaceId)>,
+    headers: HeaderMap,
+    Form(form): Form<ConnectionForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let link = form.link(place)?;
+        // A place that is not in the campaign is the form's mistake, not a
+        // missing page.
+        news_service::set_link(conn, actor, &link).map_err(|e| match e {
+            ServiceError::NotFound => ServiceError::BadRequest("no such place".to_string()),
+            e => e,
+        })?;
+        Ok(place_url(campaign, place))
+    })
+}
+
+async fn delete_connection(
+    State(state): State<AppState>,
+    Path((campaign, place, other)): Path<(CampaignId, PlaceId, PlaceId)>,
+    headers: HeaderMap,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        news_service::delete_link(conn, actor, place, other)?;
+        Ok(place_url(campaign, place))
     })
 }

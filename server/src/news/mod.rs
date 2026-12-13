@@ -209,13 +209,45 @@ pub struct Event {
     pub text: String,
 }
 
-/// News known at one end is known at the other `delay_months` later. Works
-/// both ways.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// A connection between two places, entered by the GM: only connected
+/// places pass news to each other. News known at one end is known at the
+/// other `delay_months` later. Works both ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Link {
     pub a: PlaceId,
     pub b: PlaceId,
+    #[serde(default)]
     pub delay_months: u32,
+    /// How far the way is, if the GM knows.
+    #[serde(default)]
+    pub km: Option<u32>,
+    /// How many days travellers usually take, if the GM knows.
+    #[serde(default)]
+    pub travel_days: Option<u32>,
+}
+
+impl Link {
+    /// A connection without a known distance.
+    pub fn new(a: PlaceId, b: PlaceId, delay_months: u32) -> Link {
+        Link {
+            a,
+            b,
+            delay_months,
+            km: None,
+            travel_days: None,
+        }
+    }
+
+    /// The other end, if `place` is one end.
+    pub fn other_end(&self, place: PlaceId) -> Option<PlaceId> {
+        if self.a == place {
+            Some(self.b)
+        } else if self.b == place {
+            Some(self.a)
+        } else {
+            None
+        }
+    }
 }
 
 /// A traveller: a travelling trader such as a train or an expedition. It
@@ -293,6 +325,35 @@ impl World {
     pub fn carrier(&self, id: CarrierId) -> Option<&Carrier> {
         self.carriers.iter().find(|c| c.id == id)
     }
+
+    /// Whether `place` is `ancestor` or lies inside it (a sub-area, or a
+    /// sub-area of one, ...).
+    pub fn is_within(&self, place: PlaceId, ancestor: PlaceId) -> bool {
+        let mut current = Some(place);
+        for _ in 0..=self.places.len() {
+            match current {
+                Some(id) if id == ancestor => return true,
+                Some(id) => current = self.place(id).and_then(|p| p.parent),
+                None => return false,
+            }
+        }
+        false // a cycle; the service never makes one
+    }
+}
+
+/// Places as a tree: top-level places in the given order, each followed by
+/// its sub-areas (in the given order, recursively). Places whose parent is
+/// missing count as top-level.
+pub fn tree_order(places: Vec<Place>) -> Vec<Place> {
+    let known: std::collections::HashSet<PlaceId> = places.iter().map(|p| p.id).collect();
+    let is_root = |p: &Place| p.parent.is_none_or(|parent| !known.contains(&parent));
+    let mut ordered = Vec::with_capacity(places.len());
+    let mut stack: Vec<&Place> = places.iter().filter(|p| is_root(p)).rev().collect();
+    while let Some(place) = stack.pop() {
+        ordered.push(place.clone());
+        stack.extend(places.iter().filter(|p| p.parent == Some(place.id)).rev());
+    }
+    ordered
 }
 
 #[cfg(test)]
@@ -324,6 +385,38 @@ mod tests {
             let (y, m, d) = Day(n).ymd();
             assert_eq!(Day::new(y, m, d), Some(Day(n)));
         }
+    }
+
+    fn place(id: i64, parent: Option<i64>) -> Place {
+        Place {
+            id: PlaceId(id),
+            parent: parent.map(PlaceId),
+            name: format!("P{id}"),
+            attributes: String::new(),
+        }
+    }
+
+    #[test]
+    fn sub_areas_follow_their_place_in_tree_order() {
+        // 4 was added later as a sub-area of 1, 5 is a sub-area of 4.
+        let places = vec![
+            place(1, None),
+            place(2, Some(1)),
+            place(3, None),
+            place(4, Some(1)),
+            place(5, Some(4)),
+        ];
+        let ids: Vec<i64> = tree_order(places.clone()).iter().map(|p| p.id.0).collect();
+        assert_eq!(ids, vec![1, 2, 4, 5, 3]);
+
+        let world = World {
+            places,
+            ..World::default()
+        };
+        assert!(world.is_within(PlaceId(5), PlaceId(1)));
+        assert!(world.is_within(PlaceId(4), PlaceId(4)));
+        assert!(!world.is_within(PlaceId(1), PlaceId(4)));
+        assert!(!world.is_within(PlaceId(3), PlaceId(1)));
     }
 
     #[test]
