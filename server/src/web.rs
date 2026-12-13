@@ -51,7 +51,7 @@ use crate::encounters::{self, service as encounter_service, EntryId, TableId};
 use crate::model::{
     Campaign, CampaignId, FactPath, ObjectId, ObjectKind, Role, UserId, Visibility,
 };
-use crate::news::{self, service as news_service, CarrierId, Day, Month, PlaceId, StopId};
+use crate::news::{self, service as news_service, CarrierId, Day, LineId, Month, PlaceId, StopId};
 use crate::service::ServiceResult;
 use crate::service::{self, CampaignEntry, ObjectSummary, ServiceError};
 use crate::view::{escape_token, ObjectView};
@@ -112,6 +112,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/campaigns/{campaign}/news/travellers/{traveller}/stops",
             post(add_stop),
+        )
+        .route(
+            "/campaigns/{campaign}/news/lines/{line}/runs",
+            post(add_train_run),
         )
         .route("/campaigns/{campaign}/news/stops/{stop}", post(update_stop))
         .route(
@@ -404,6 +408,45 @@ struct NewsPage {
     carriers: Vec<NewsCarrierRow>,
     /// For the parent of a new place.
     place_options: Vec<PlaceOption>,
+    lines: Vec<LineView>,
+}
+
+/// A train line with its stations in order, and a form for a run along it.
+struct LineView {
+    id: LineId,
+    name: String,
+    km_per_day: u32,
+    stations: Vec<StationRow>,
+}
+
+struct StationRow {
+    place: PlaceId,
+    name: String,
+    /// From the first station of the line.
+    km: u32,
+    stay_days: u32,
+    /// From the station before; none for the first.
+    travel_days: Option<u32>,
+}
+
+fn line_view(world: &news::World, line: &news::train::Line) -> LineView {
+    LineView {
+        id: line.id,
+        name: line.name.clone(),
+        km_per_day: line.km_per_day,
+        stations: line
+            .stations
+            .iter()
+            .enumerate()
+            .map(|(i, s)| StationRow {
+                place: s.place,
+                name: world.place_name(s.place).to_string(),
+                km: s.km,
+                stay_days: s.stay_days,
+                travel_days: (i > 0).then(|| line.travel_days(i - 1, i)),
+            })
+            .collect(),
+    }
 }
 
 struct NewsPlaceRow {
@@ -532,6 +575,10 @@ async fn news_page(
             month,
             event_count: world.events.len(),
             place_options: place_options(&world, |_| true),
+            lines: news_service::lines(conn, &actor)?
+                .iter()
+                .map(|line| line_view(&world, line))
+                .collect(),
             places,
             carriers,
         })
@@ -861,6 +908,42 @@ async fn add_stop(
     form_post(&state, &headers, campaign, |conn, actor| {
         news_service::add_stop(conn, actor, traveller, &form.times()?)?;
         Ok(traveller_url(campaign, traveller))
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct TrainForm {
+    carrier: String,
+    from: String,
+    to: String,
+    arrive: String,
+}
+
+async fn add_train_run(
+    State(state): State<AppState>,
+    Path((campaign, line)): Path<(CampaignId, LineId)>,
+    headers: HeaderMap,
+    Form(form): Form<TrainForm>,
+) -> PageResult {
+    form_post(&state, &headers, campaign, |conn, actor| {
+        let bad = |e: &dyn std::fmt::Display| ServiceError::BadRequest(e.to_string());
+        let station = |text: &str| -> ServiceResult<PlaceId> {
+            text.trim()
+                .parse()
+                .map(PlaceId)
+                .map_err(|_| ServiceError::BadRequest("choose both stations".to_string()))
+        };
+        let arrive: Day = form.arrive.trim().parse().map_err(|e| bad(&e))?;
+        let carrier = news_service::add_train_run_at(
+            conn,
+            actor,
+            &form.carrier,
+            line,
+            station(&form.from)?,
+            station(&form.to)?,
+            arrive,
+        )?;
+        Ok(traveller_url(campaign, carrier.id))
     })
 }
 
