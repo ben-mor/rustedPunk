@@ -41,7 +41,9 @@ Character creation rules as validators, the lifepath tables, and random NSC gene
   implemented; skill and attribute training is issue #41.
 - **Lifepath** *(Q29)*: data-driven d10 tables. Background (family, childhood,
   personality) once, then a yearly event roll for each year over 15. Entries can
-  `goto` another table (loops abort at depth 10). RAW lifepath, interpreted into
+  `goto` another table (loops abort at depth 10); `repeat = N` rolls that table
+  N times, each result its own event, so the sibling relationship is rolled once
+  per sibling (#44). RAW lifepath, interpreted into
   the post-apocalyptic setting by the GM.
 - **NSC generation:** all attributes start at 2 (INT and REF at 5), the remaining
   points are spread randomly, capped at 9. Skills, advantages and gear stay empty.
@@ -56,8 +58,13 @@ yearly = "life_event"                             # rolled once per year over 15
 
 [tables.parents]
 title = "Eltern"
-entries = [ { min = 1, max = 6, text = "...", goto = "optional_table" } ]
+entries = [
+    { min = 1, max = 6, text = "...", goto = "optional_table" },
+    { min = 7, max = 10, text = "...", goto = "optional_table", repeat = 2 },
+]
 ```
+
+`goto` and `repeat` are optional; `repeat` (default 1) only makes sense next to a `goto`.
 
 - `lifepath_classic.toml`: transcription of the RAW tables, reviewed by Ben
   against CP2020 Core p.35ff (PR #32).
@@ -66,14 +73,15 @@ entries = [ { min = 1, max = 6, text = "...", goto = "optional_table" } ]
 - Both are embedded with `include_str!`; invalid data panics at first use.
 - `test_lifepath_tables_are_complete_and_connected` checks both files without
   rolling: every d10 result hits exactly one entry per table, every `goto` exists,
-  every table is reachable, no `goto` loops. Run `cargo test` after editing a file.
-- The rolling logic (table order, `goto`, one event roll per year) is tested
+  every `repeat` is ≥ 1 and has a `goto`, every table is reachable, no `goto` loops. Run `cargo test` after editing a file.
+- The rolling logic (table order, `goto`, `repeat`, one event roll per year) is tested
   against a small table set inside the tests, never against these files: their
   content is meant to change.
 
 ## Known gaps
 
 - Aging rules (#22).
-- The sibling relationship is rolled once, not once per sibling (#44).
+- Per sibling only the relationship is rolled; RAW gender and relative age of
+  each sibling are not in the tables.
 - The desaster variant is still identical to classic.
-- 18 tests.
+- 19 tests.
