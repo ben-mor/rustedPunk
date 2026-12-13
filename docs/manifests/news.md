@@ -239,8 +239,9 @@ station.
   composite foreign keys keep it inside the campaign.
 - Lines are kept after the import so trains can be added later; carriers keep
   their computed stops, so editing a line does not move existing trains.
-- `PrepareSession` is a campaign action for all GM prep (also meant for
-  encounters #37 and loot #38).
+- `PrepareSession` is a campaign action for all GM prep (also used by
+  encounters #37, meant for loot #38). An encounter rolled at a place shows
+  what people there know ([encounters](encounters.md)).
 
 ## Persistence
 

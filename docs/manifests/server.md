@@ -1,6 +1,6 @@
 # server
 
-**Code:** `server/` (package `rusted-punk-server`, edition 2021) · **Depends on:** the engine (`rusted-punk`), `axum`, `tokio`, `rusqlite`, `askama`, `flate2` + `roxmltree` (news import) · **Used by:** Ben in the browser, later players and AI agents.
+**Code:** `server/` (package `rusted-punk-server`, edition 2021) · **Depends on:** the engine (`rusted-punk`), `axum`, `tokio`, `rusqlite`, `askama`, `flate2` + `roxmltree` (news import), `toml` (encounter tables) · **Used by:** Ben in the browser, later players and AI agents.
 
 ## Purpose
 
@@ -12,8 +12,9 @@ The server depends on the engine, never the other way round: the engine stays
 a pure rules library and knows nothing about users, permissions or the web.
 
 So far it serves one read-only vertical slice (list and view the characters
-and NSCs of a campaign) and the GM's news tracker (#35, own manifest
-[news](news.md)) through two front doors, HTML pages and a JSON API, in
+and NSCs of a campaign), the GM's news tracker (#35, own manifest
+[news](news.md)) and random encounters (#37, own manifest
+[encounters](encounters.md)) through two front doors, HTML pages and a JSON API, in
 **local mode** only (no login yet, #48).
 
 ## Start it locally
@@ -59,6 +60,7 @@ GM secrets.
 |---|---|
 | `rusted-punk-server` | Start the server in local mode |
 | `rusted-punk-server news import FILE [--replace]`, `news places`, `news place ...`, `news connect ...`, `news disconnect ...`, `news train ...`, `news travellers`, `news stop ...`, `news events`, `news event ...` | News tracker, see [news](news.md) |
+| `rusted-punk-server encounters seed [FILE]`, `encounters tables`, `encounters show ...`, `encounters roll ...`, `encounters entry ...` | Random encounters, see [encounters](encounters.md) |
 | `rusted-punk-server import FILE` | Read a character TOML (as written by `chargen --save` or `Character::save_to_file`) and add it as a `gm_only` NSC to the first campaign `gm` runs |
 
 ## Public API
@@ -72,7 +74,9 @@ GM secrets.
 | `GET /api/campaigns/{c}/objects/{id}` → the view | `GET /campaigns/{c}/objects/{id}` → the view as a page |
 
 The news tracker's routes (`/api/campaigns/{c}/news/...`,
-`/campaigns/{c}/news/...`, GM only) are listed in [news](news.md).
+`/campaigns/{c}/news/...`, GM only) are listed in [news](news.md), the
+random encounters' (`/api/campaigns/{c}/encounters/...`,
+`/campaigns/{c}/encounters/...`, GM only) in [encounters](encounters.md).
 
 `GET /health` → `{"status":"ok","schema_version":N}`, 503 if the database is
 unreachable. JSON errors are `{"error": "not found"}` etc. with the matching
@@ -93,6 +97,7 @@ status; a 400 carries the reason (`{"error": "text is empty"}`).
 | `local` | Local mode: `local_gm`, `import_nsc` |
 | `app` | `AppState`, `router`, `serve` (graceful shutdown) |
 | `news` | The news tracker (#35), see [news](news.md) |
+| `encounters` | Random encounters (#37), see [encounters](encounters.md) |
 
 `main.rs` only wires these together.
 
@@ -140,7 +145,7 @@ another campaign, and any action on the wrong kind of resource, is denied.
 
 On a campaign: `ListObjects` for every member (each object is still filtered),
 `CreateObject`, `ManageMembers` and `PrepareSession` (session prep such as the
-news tracker) for the GM only.
+news tracker and random encounters) for the GM only.
 
 ### Hidden information leaves no trace
 
@@ -205,7 +210,9 @@ timeout, files with `journal_mode = WAL`.
 Migrations are plain SQL files in `server/migrations/`, embedded with
 `include_str!` and listed in `db::MIGRATIONS`. A migration's version is its
 position in that list; the database stores the version it reached in
-`PRAGMA user_version`. Each migration runs in its own transaction. A database
+`PRAGMA user_version`. The number in a migration's name is its version (a
+test checks this), so it is the same on every branch. Each migration runs in
+its own transaction. A database
 from a newer server is refused. **Only ever append migrations; never edit one
 that has reached `main`.**
 
@@ -217,6 +224,7 @@ that has reached `main`.**
 | `memberships` | `(user_id, campaign_id)` → `role` `gm` / `player` |
 | `objects` | everything a campaign holds, see below |
 | `news_*` | the news tracker (migrations `0003_news`, `0004_news_stop_ids`, `0005_news_link_distance`, `0006_news_newsworthiness`), see [news](news.md) |
+| `encounter_*` | random encounter tables (migration `0007_encounters`), see [encounters](encounters.md) |
 
 An object has: `id` (UUID), `campaign_id`, `kind` (`character` = player
 character, `nsc`; both store a serialized engine `Character`), `owner_id`,
@@ -240,16 +248,18 @@ repository, the full permission table, projection, service, local mode, row
 flattening), `server/tests/health.rs` (starts the app on a real socket) and
 `server/tests/front_doors.rs` (both doors as every kind of actor; GM notes,
 hidden facts and hidden objects never reach players) and
-`server/tests/news.rs` (the news tracker through both doors).
+`server/tests/news.rs` (the news tracker through both doors) and
+`server/tests/encounters.rs` (random encounters through both doors).
 
 ## Known gaps
 
 - No login: local mode only, loopback only (#48). No config file yet; one
   comes with the login, which needs SMTP credentials.
-- Objects are read-only: no forms, no writes. They come in via `import` or
-  the repository. The news tracker has the first writes (events, places,
-  connections, travellers); its HTML forms check `Origin` against `Host` so
-  other sites cannot post to the local server.
+- Objects cannot be edited: no forms for them. They come in via `import`,
+  the repository, or as the GM-only NSC an encounter roll keeps. The news
+  tracker and random encounters have the first writes (events, places,
+  connections, travellers; tables and entries); their HTML forms check
+  `Origin` against `Host` so other sites cannot post to the local server.
 - When a player's edit is written back, the hidden facts they never saw must
   be kept (merge, not replace). Whoever adds writes must handle this.
 - Hidden facts that point into arrays use indices (`/inventory/items/3/...`);

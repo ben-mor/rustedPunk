@@ -40,6 +40,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0006_news_newsworthiness",
         sql: include_str!("../migrations/0006_news_newsworthiness.sql"),
     },
+    Migration {
+        name: "0007_encounters",
+        sql: include_str!("../migrations/0007_encounters.sql"),
+    },
 ];
 
 #[derive(Debug)]
@@ -184,6 +188,28 @@ mod tests {
             "objects",
         ] {
             assert!(table_exists(&conn, table), "{table}");
+        }
+    }
+
+    /// The number in a migration's name is its version, the same on every
+    /// branch, so branches can be merged in any order.
+    #[test]
+    fn migration_names_match_their_version() {
+        for (i, migration) in MIGRATIONS.iter().enumerate() {
+            let prefix = format!("{:04}_", i + 1);
+            assert!(
+                migration.name.starts_with(&prefix),
+                "{} should start with {prefix}",
+                migration.name
+            );
+            let file = format!("../migrations/{}.sql", migration.name);
+            let on_disk = std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("src")
+                    .join(&file),
+            )
+            .unwrap();
+            assert_eq!(migration.sql, on_disk, "{file}");
         }
     }
 

@@ -48,5 +48,14 @@ Travellers (trains, expeditions, …) carry news; enter where each one will be w
 Each event has a newsworthiness (default 5): one less per connection or traveller leg, and at 0 the news stop; set it on the place page or with `news event edit EVENT --worth N`.
 Details, trains and the JSON API for agents: [docs/manifests/news.md](docs/manifests/news.md).
 
+Random encounters (also linked from the campaign page) start from the starter tables in `data/encounters.toml`; after loading they are edited in the browser:
+
+```bash
+cargo run -p rusted-punk-server -- encounters seed
+cargo run -p rusted-punk-server -- encounters roll "Road by day" --nsc --place PLACE
+```
+
+A roll can also generate an NSC (kept GM-only in the campaign) and list what people at a place know. Details and the JSON API: [docs/manifests/encounters.md](docs/manifests/encounters.md).
+
 # Documentation
 Component manifests: [docs/manifests/](docs/manifests/README.md)
